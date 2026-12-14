@@ -142,6 +142,7 @@ class _ReelCardState extends State<_ReelCard> with WidgetsBindingObserver {
   int _likes = 0;
   int _comments = 0;
   bool _showPlay = false;
+  bool _muted = false;
 
   String get _id => widget.reel['id'] as String;
   String get _uid => AuthService.client.auth.currentUser!.id;
@@ -207,6 +208,14 @@ class _ReelCardState extends State<_ReelCard> with WidgetsBindingObserver {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _toggleMute() {
+    final controller = _video;
+    if (controller == null || !controller.value.isInitialized) return;
+    final nextMuted = !_muted;
+    controller.setVolume(nextMuted ? 0 : 1);
+    setState(() => _muted = nextMuted);
   }
 
   void _togglePlayback() {
@@ -328,11 +337,18 @@ class _ReelCardState extends State<_ReelCard> with WidgetsBindingObserver {
         ]),
       ),
       Positioned(
-        right: 10, bottom: 28,
+        left: 10, bottom: 28,
         child: Column(children: [
+          _action(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+            _muted ? 'بی‌صدا' : 'صدا', onTap: _toggleMute),
+          const SizedBox(height: 18),
           _action(Icons.favorite_rounded, _likes.toString(),
             color: _liked ? Colors.pinkAccent : Colors.white, onTap: _toggleLike),
-          const SizedBox(height: 18),
+        ]),
+      ),
+      Positioned(
+        right: 10, bottom: 28,
+        child: Column(children: [
           _action(Icons.mode_comment_outlined, _comments.toString(), onTap: _openComments),
           const SizedBox(height: 18),
           _action(Icons.share_outlined, 'اشتراک', onTap: _share),
