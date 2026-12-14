@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../auth/data/auth_service.dart';
 import 'public_profile_screen.dart';
+import 'reels_screen.dart';
 import 'feed_screen.dart' show PostCommentsScreen;
 import '../../messaging/data/messaging_service.dart';
 import '../../messaging/presentation/chat_screen.dart';
@@ -329,10 +330,13 @@ class _ExploreScreenState extends State<ExploreScreen> {
     final caption = (post['caption'] as String? ?? '').trim();
     return GestureDetector(
       onTap: () async {
+        final isVideo = post['media_type'] == 'video' || post['is_reel'] == true;
         _viewerOpen = true;
         try {
           await Navigator.of(context).push(MaterialPageRoute<void>(
-            builder: (_) => _ExplorePostViewer(posts: _posts, initialIndex: _posts.indexOf(post)),
+            builder: (_) => isVideo
+                ? ReelsScreen(initialReelId: post['id'] as String)
+                : _ExplorePostViewer(posts: _posts, initialIndex: _posts.indexOf(post)),
           ));
         } finally {
           _viewerOpen = false;
