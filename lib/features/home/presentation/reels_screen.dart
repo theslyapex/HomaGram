@@ -66,7 +66,7 @@ class _ReelsScreenState extends State<ReelsScreen> {
 
   Future<void> _createReel() async {
     final published = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(builder: (_) => const CreatePostScreen(initialReel: true)),
+      MaterialPageRoute<bool>(builder: (_) => const CreatePostScreen()),
     );
     if (published == true && mounted) await _refresh();
   }
@@ -173,16 +173,17 @@ class _ReelCardState extends State<_ReelCard> with WidgetsBindingObserver {
   Future<void> _loadInteractions() async {
     try {
       final client = AuthService.client;
-      final results = await Future.wait([
-        client.from('post_likes').select('user_id').eq('post_id', _id),
-        client.from('post_comments').select('id').eq('post_id', _id),
-        client.from('post_likes').select('post_id').eq('post_id', _id).eq('user_id', _uid).maybeSingle(),
-      ]);
+      final likesResult = await client.from('post_likes')
+          .select('user_id').eq('post_id', _id);
+      final commentsResult = await client.from('post_comments')
+          .select('id').eq('post_id', _id);
+      final likedResult = await client.from('post_likes')
+          .select('post_id').eq('post_id', _id).eq('user_id', _uid).maybeSingle();
       if (!mounted) return;
       setState(() {
-        _likes = (results[0] as List).length;
-        _comments = (results[1] as List).length;
-        _liked = results[2] != null;
+        _likes = (likesResult as List).length;
+        _comments = (commentsResult as List).length;
+        _liked = likedResult != null;
       });
     } catch (_) {}
   }
