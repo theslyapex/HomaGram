@@ -744,6 +744,34 @@ class _ReelCardState extends State<_ReelCard> with WidgetsBindingObserver {
         ),
 
         Positioned(
+          left: 11,
+          top: safeTop + 104,
+          bottom: safeBottom + 190,
+          child: Align(
+            alignment: Alignment.center,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _action(
+                    Icons.favorite_rounded,
+                    _likes.toString(),
+                    color: _liked ? Colors.pinkAccent : Colors.white,
+                    onTap: _toggleLike,
+                  ),
+                  const SizedBox(height: 17),
+                  _action(
+                    _muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                    _muted ? 'بی‌صدا' : 'صدا',
+                    onTap: _toggleMute,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Positioned(
           right: 11,
           top: safeTop + 104,
           bottom: safeBottom + 190,
@@ -754,48 +782,34 @@ class _ReelCardState extends State<_ReelCard> with WidgetsBindingObserver {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-              _action(
-                Icons.favorite_rounded,
-                _likes.toString(),
-                color: _liked ? Colors.pinkAccent : Colors.white,
-                onTap: _toggleLike,
-              ),
-              const SizedBox(height: 17),
-              _action(
-                Icons.mode_comment_rounded,
-                _comments.toString(),
-                onTap: _openComments,
-              ),
-              const SizedBox(height: 17),
-              _action(
-                Icons.share_rounded,
-                _t.reelsShare,
-                onTap: _share,
-              ),
-              const SizedBox(height: 17),
-              _action(
-                Icons.flag_outlined,
-                _t.reelsReport,
-                onTap: _reportReel,
-              ),
-              const SizedBox(height: 17),
-              _action(
-                _showPlay ? Icons.play_arrow_rounded : Icons.pause_rounded,
-                _showPlay ? 'پخش' : 'توقف',
-                onTap: _togglePlayback,
-              ),
-              const SizedBox(height: 17),
-              _action(
-                _muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                _muted ? 'بی‌صدا' : 'صدا',
-                onTap: _toggleMute,
-              ),
+                  _action(
+                    Icons.mode_comment_rounded,
+                    _comments.toString(),
+                    onTap: _openComments,
+                  ),
+                  const SizedBox(height: 17),
+                  _action(
+                    Icons.share_rounded,
+                    _t.reelsShare,
+                    onTap: _share,
+                  ),
+                  const SizedBox(height: 17),
+                  _action(
+                    Icons.flag_outlined,
+                    _t.reelsReport,
+                    onTap: _reportReel,
+                  ),
+                  const SizedBox(height: 17),
+                  _action(
+                    _showPlay ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                    _showPlay ? 'پخش' : 'توقف',
+                    onTap: _togglePlayback,
+                  ),
                 ],
               ),
             ),
           ),
-        ),
-      ],
+        ),      ],
     ),
     );
   }
