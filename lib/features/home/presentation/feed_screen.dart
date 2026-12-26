@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
+import '../../../core/cache/story_video_cache.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../app/theme/app_theme.dart';
@@ -191,7 +192,11 @@ class _FeedScreenState extends State<FeedScreen> {
                 padding: const EdgeInsets.fromLTRB(14, 8, 14, 160),
                 itemCount: posts.length,
                 separatorBuilder: (_, __) => const SizedBox(height: 12),
-                itemBuilder: (context, index) => PostCard(post: posts[index], onDeleted: () => _refresh()),
+                itemBuilder: (context, index) => PostCard(
+                  post: posts[index],
+                  nextPost: index + 1 < posts.length ? posts[index + 1] : null,
+                  onDeleted: () => _refresh(),
+                ),
               ),
             );
           },
@@ -215,8 +220,9 @@ class _FeedScreenState extends State<FeedScreen> {
 }
 
 class PostCard extends StatefulWidget {
-  const PostCard({required this.post, this.onDeleted});
+  const PostCard({required this.post, this.nextPost, this.onDeleted});
   final Map<String, dynamic> post;
+  final Map<String, dynamic>? nextPost;
   final VoidCallback? onDeleted;
   @override
   State<PostCard> createState() => _PostCardState();
@@ -652,7 +658,16 @@ class _PostCardState extends State<PostCard> {
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 if (caption.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
                   child: Text(caption, style: const TextStyle(height: 1.85, fontSize: 13))),
-                if (mediaUrl != null) mediaType == 'video' ? _FeedVideo(url: mediaUrl, coverUrl: post['cover_url'] as String?)
+                if (mediaUrl != null) mediaType == 'video' ? _FeedVideo(
+                  url: mediaUrl,
+                  coverUrl: post['cover_url'] as String?,
+                  storagePath: post['media_path'] as String?,
+                  userId: _userId,
+                  nextUrl: widget.nextPost?['media_type'] == 'video'
+                      ? widget.nextPost?['media_url'] as String? : null,
+                  nextStoragePath: widget.nextPost?['media_type'] == 'video'
+                      ? widget.nextPost?['media_path'] as String? : null,
+                )
                   : Image.network(mediaUrl, fit: BoxFit.cover,
                     loadingBuilder: (context, child, progress) => progress == null ? child
                       : const AspectRatio(aspectRatio: 1, child: Center(child: CircularProgressIndicator())),
@@ -1009,29 +1024,79 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
 }
 
 class _FeedVideo extends StatefulWidget {
-  const _FeedVideo({required this.url, this.coverUrl});
+  const _FeedVideo({
+    required this.url,
+    this.coverUrl,
+    this.storagePath,
+    required this.userId,
+    this.nextUrl,
+    this.nextStoragePath,
+  });
   final String url;
   final String? coverUrl;
+  final String? storagePath;
+  final String userId;
+  final String? nextUrl;
+  final String? nextStoragePath;
 
   @override
   State<_FeedVideo> createState() => _FeedVideoState();
 }
 
 class _FeedVideoState extends State<_FeedVideo> {
-  late final VideoPlayerController _controller;
-  bool _hasStarted = false;
+  VideoPlayerController? _controller;
   late final Future<void> _initialized;
+  bool _hasStarted = false;
 
   @override
   void initState() {
     super.initState();
-    _controller = VideoPlayerController.networkUrl(Uri.parse(widget.url));
-    _initialized = _controller.initialize();
+    _initialized = _initialize();
+  }
+
+  Future<void> _initialize() async {
+    VideoPlayerController controller;
+    var usingCache = false;
+    if (widget.storagePath != null && widget.storagePath!.isNotEmpty) {
+      try {
+        final cached = await StoryVideoCache.getCached(
+          storagePath: widget.storagePath!,
+          userId: widget.userId,
+        );
+        if (cached != null) {
+          controller = VideoPlayerController.file(cached);
+          usingCache = true;
+        } else {
+          controller = VideoPlayerController.networkUrl(Uri.parse(widget.url));
+        }
+      } catch (_) {
+        controller = VideoPlayerController.networkUrl(Uri.parse(widget.url));
+      }
+    } else {
+      controller = VideoPlayerController.networkUrl(Uri.parse(widget.url));
+    }
+    _controller = controller;
+    final initialization = controller.initialize();
+    if (!usingCache && widget.storagePath != null && widget.storagePath!.isNotEmpty) {
+      unawaited(StoryVideoCache.prefetch(
+        url: widget.url,
+        storagePath: widget.storagePath!,
+        userId: widget.userId,
+      ));
+    }
+    if (widget.nextUrl != null && widget.nextStoragePath != null) {
+      unawaited(StoryVideoCache.prefetch(
+        url: widget.nextUrl!,
+        storagePath: widget.nextStoragePath!,
+        userId: widget.userId,
+      ));
+    }
+    await initialization;
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _controller?.dispose();
     super.dispose();
   }
 
@@ -1039,12 +1104,16 @@ class _FeedVideoState extends State<_FeedVideo> {
   Widget build(BuildContext context) => FutureBuilder<void>(
     future: _initialized,
     builder: (context, snapshot) {
-      if (snapshot.hasError) return const _MediaError();
-      if (snapshot.connectionState != ConnectionState.done) {
+      final controller = _controller;
+      if (snapshot.hasError) {
         if (widget.coverUrl != null) {
-          // Let the cover's own dimensions determine its height while the
-          // video initializes, so landscape and portrait reels both retain
-          // the uploaded video's aspect ratio.
+          return Image.network(widget.coverUrl!, fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => const _MediaError());
+        }
+        return const _MediaError();
+      }
+      if (snapshot.connectionState != ConnectionState.done || controller == null) {
+        if (widget.coverUrl != null) {
           return Image.network(widget.coverUrl!, width: double.infinity,
             fit: BoxFit.contain,
             loadingBuilder: (context, child, progress) => progress == null
@@ -1060,30 +1129,31 @@ class _FeedVideoState extends State<_FeedVideo> {
       }
       return GestureDetector(
         onTap: () => setState(() {
-          if (_controller.value.isPlaying) {
-            _controller.pause();
+          if (controller.value.isPlaying) {
+            controller.pause();
           } else {
             _hasStarted = true;
-            _controller.play();
+            controller.play();
           }
         }),
         child: AspectRatio(
-          aspectRatio: _controller.value.aspectRatio,
+          aspectRatio: controller.value.aspectRatio,
           child: Stack(alignment: Alignment.center, children: [
-            VideoPlayer(_controller),
+            VideoPlayer(controller),
             if (!_hasStarted && widget.coverUrl != null)
               Positioned.fill(child: Image.network(widget.coverUrl!, fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => const SizedBox.shrink())),
-            if (!_controller.value.isPlaying)
+            if (!controller.value.isPlaying)
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: const BoxDecoration(color: Color(0x88000000), shape: BoxShape.circle),
-                child: const Icon(Icons.play_arrow_rounded, size: 38, color: Colors.white),
+                child: const Icon(Icons.play_arrow_rounded, size: 38, color: Colors.white,
+                  shadows: [Shadow(color: Colors.black54, blurRadius: 8)]),
               ),
             if (_hasStarted)
               Positioned(
                 left: 8, right: 8, bottom: 8,
-                child: VideoProgressIndicator(_controller, allowScrubbing: true,
+                child: VideoProgressIndicator(controller, allowScrubbing: true,
                     colors: const VideoProgressColors(playedColor: HomaGramTheme.turquoise)),
               ),
           ]),
