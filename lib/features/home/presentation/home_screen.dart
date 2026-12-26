@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../app/presentation/homagram_branding.dart';
+import '../../../app/theme/app_theme.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../auth/data/auth_service.dart';
 import '../../auth/data/multi_account_service.dart';
