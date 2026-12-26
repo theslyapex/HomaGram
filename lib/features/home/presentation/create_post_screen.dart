@@ -67,7 +67,9 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
     final ratioY = aspectRatio == null ? null : 1000;
     final cropped = await ImageCropper().cropImage(
       sourcePath: file.path, maxWidth: 1920, maxHeight: 1920,
-      aspectRatioX: ratioX, aspectRatioY: ratioY,
+      aspectRatio: aspectRatio == null
+          ? null
+          : CropAspectRatio(ratioX: ratioX!, ratioY: ratioY!),
       compressFormat: ImageCompressFormat.jpg, compressQuality: 88,
       uiSettings: [
         AndroidUiSettings(
@@ -178,6 +180,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
     try {
       controller = VideoPlayerController.file(File(media.path));
       await controller.initialize();
+      final previewAspectRatio = _videoAspectRatio ?? controller.value.aspectRatio;
       final durationMs = controller.value.duration.inMilliseconds;
       if (durationMs <= 0 || !mounted) return;
       int selectedMs = (durationMs ~/ 10).clamp(0, durationMs), requestId = 0;
@@ -242,7 +245,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
               Text(_t.createSelectCoverFrame, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
               const SizedBox(height: 14),
               ClipRRect(borderRadius: BorderRadius.circular(18), child: AspectRatio(
-                aspectRatio: _videoAspectRatio ?? controller.value.aspectRatio,
+                aspectRatio: previewAspectRatio,
                 child: preview == null || previewMs != selectedMs
                     ? const ColoredBox(
                         color: Colors.black12,
