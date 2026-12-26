@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:homagram/app/presentation/homagram_branding.dart';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
+import '../../../core/cache/story_video_cache.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../app/theme/app_theme.dart';
@@ -167,6 +168,7 @@ class _ReelsScreenState extends State<ReelsScreen> {
           itemBuilder: (context, index) => _ReelCard(
             key: ValueKey(reels[index]['id']),
             reel: reels[index],
+            nextReel: index + 1 < reels.length ? reels[index + 1] : null,
             isActive: widget.isVisible && index == _activeIndex,
           ),
         ),
@@ -198,8 +200,14 @@ class _ReelsScreenState extends State<ReelsScreen> {
 }
 
 class _ReelCard extends StatefulWidget {
-  const _ReelCard({required this.reel, required this.isActive, super.key});
+  const _ReelCard({
+    required this.reel,
+    required this.isActive,
+    this.nextReel,
+    super.key,
+  });
   final Map<String, dynamic> reel;
+  final Map<String, dynamic>? nextReel;
   final bool isActive;
 
   @override
@@ -230,8 +238,46 @@ class _ReelCardState extends State<_ReelCard> with WidgetsBindingObserver {
 
   Future<void> _initialize() async {
     final url = widget.reel['media_url'] as String;
-    final controller = VideoPlayerController.networkUrl(Uri.parse(url));
+    final storagePath = widget.reel['media_path'] as String?;
+    final userId = _uid;
+    VideoPlayerController controller;
+    var usingCache = false;
+    if (storagePath != null && storagePath.isNotEmpty) {
+      try {
+        final cached = await StoryVideoCache.getCached(
+          storagePath: storagePath,
+          userId: userId,
+        );
+        if (cached != null) {
+          controller = VideoPlayerController.file(cached);
+          usingCache = true;
+        } else {
+          controller = VideoPlayerController.networkUrl(Uri.parse(url));
+        }
+      } catch (_) {
+        controller = VideoPlayerController.networkUrl(Uri.parse(url));
+      }
+    } else {
+      controller = VideoPlayerController.networkUrl(Uri.parse(url));
+    }
     _video = controller;
+    if (!usingCache && storagePath != null && storagePath.isNotEmpty) {
+      unawaited(StoryVideoCache.prefetch(
+        url: url,
+        storagePath: storagePath,
+        userId: userId,
+      ));
+    }
+    final next = widget.nextReel;
+    final nextUrl = next?['media_url'] as String?;
+    final nextPath = next?['media_path'] as String?;
+    if (nextUrl != null && nextPath != null && nextPath.isNotEmpty) {
+      unawaited(StoryVideoCache.prefetch(
+        url: nextUrl,
+        storagePath: nextPath,
+        userId: userId,
+      ));
+    }
     try {
       await controller.initialize().timeout(const Duration(seconds: 25));
       await controller.setLooping(true);
