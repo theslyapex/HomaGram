@@ -43,6 +43,7 @@ class _ChatScreenState extends State<ChatScreen> {
   String _presenceLabel = '';
   bool _loading = true;
   bool _sending = false;
+  bool _voiceRecording = false;
   String? _error;
   String? _replyToId;
   String? _replyToBody;
@@ -673,6 +674,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
+                  if (!_voiceRecording) ...[
                   IconButton(
                     tooltip: _canSendMedia ? _t.addMedia : _t.mediaSendingDisabled,
                     onPressed: _sending || !_canSendMedia ? null : _pickMedia,
@@ -705,11 +707,17 @@ class _ChatScreenState extends State<ChatScreen> {
                         : const Icon(Icons.send_rounded),
                   ),
                   const SizedBox(width: 6),
+                  ],
                   Expanded(
                     child: Align(
                       alignment: Alignment.centerRight,
                       child: VoiceRecorderButton(
                         enabled: !_sending && _canSendMedia,
+                        onRecordingChanged: (value) {
+                          if (mounted && _voiceRecording != value) {
+                            setState(() => _voiceRecording = value);
+                          }
+                        },
                         onSend: _sendVoice,
                       ),
                     ),
