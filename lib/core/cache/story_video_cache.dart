@@ -1,15 +1,15 @@
 import 'dart:convert';
 import 'dart:io';
 
-/// Short-lived, account-scoped cache for private story videos.
-/// Files stay in the app temporary directory and expire after 15 minutes.
+/// Account-scoped cache shared by stories, feed videos and reels.
+/// Cached media is temporary and is evicted by age or the account size limit.
 class StoryVideoCache {
   StoryVideoCache._();
 
-  static const Duration _maxAge = Duration(minutes: 15);
+  static const Duration _maxAge = Duration(hours: 2);
   static const int _maxFileBytes = 50 * 1024 * 1024;
-  static const int _maxCacheableVideoBytes = 15 * 1024 * 1024;
-  static const int _maxCacheBytes = 100 * 1024 * 1024;
+  static const int _maxCacheableVideoBytes = 25 * 1024 * 1024;
+  static const int _maxCacheBytes = 150 * 1024 * 1024;
   static final Map<String, Future<File>> _pending = {};
 
   static Future<File> getOrDownload({
@@ -27,17 +27,53 @@ class StoryVideoCache {
     });
   }
 
+  /// Returns a fresh local copy without attempting a network request.
+  static Future<File?> getCached({
+    required String storagePath,
+    required String userId,
+  }) async {
+    final target = _targetFile(storagePath: storagePath, userId: userId);
+    if (!await target.exists()) return null;
+    final stat = await target.stat();
+    if (stat.size <= 0 || DateTime.now().difference(stat.modified) > _maxAge) {
+      try { await target.delete(); } catch (_) {}
+      return null;
+    }
+    await target.setLastModified(DateTime.now());
+    return target;
+  }
+
+  /// Starts a best-effort background download. Failure never affects playback.
+  static Future<void> prefetch({
+    required String url,
+    required String storagePath,
+    required String userId,
+  }) async {
+    try {
+      await getOrDownload(url: url, storagePath: storagePath, userId: userId);
+    } catch (_) {
+      // Keep streaming as the fallback when the network or size limit prevents caching.
+    }
+  }
+
+  static File _targetFile({
+    required String storagePath,
+    required String userId,
+  }) {
+    final root = Directory('${Directory.systemTemp.path}/homagram_story_video_cache');
+    final accountDir = Directory('${root.path}/${_encode(userId)}');
+    final extension = storagePath.toLowerCase().endsWith('.mov') ? 'mov' : 'mp4';
+    return File('${accountDir.path}/${_encode(storagePath)}.$extension');
+  }
+
   static Future<File> _getOrDownload({
     required String url,
     required String storagePath,
     required String userId,
   }) async {
-    final root = Directory('${Directory.systemTemp.path}/homagram_story_video_cache');
-    final accountDir = Directory('${root.path}/${_encode(userId)}');
+    final target = _targetFile(storagePath: storagePath, userId: userId);
+    final accountDir = target.parent;
     await accountDir.create(recursive: true);
-
-    final extension = storagePath.toLowerCase().endsWith('.mov') ? 'mov' : 'mp4';
-    final target = File('${accountDir.path}/${_encode(storagePath)}.$extension');
     if (await target.exists()) {
       final stat = await target.stat();
       if (DateTime.now().difference(stat.modified) <= _maxAge && stat.size > 0) {
