@@ -800,6 +800,54 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
 }
 
 
+(int, int, int) _jalaliParts(DateTime date) {
+  final value = persianDate(date);
+  const persian = '۰۱۲۳۴۵۶۷۸۹';
+  final normalized = value.replaceAllMapped(
+    RegExp(r'[۰-۹]'),
+    (match) => persian.indexOf(match.group(0)!).toString(),
+  );
+  final parts = normalized.split('/');
+  return (int.parse(parts[0]), int.parse(parts[1]), int.parse(parts[2]));
+}
+
+int _jalaliToJdn(int year, int month, int day) {
+  final epbase = year - (year >= 0 ? 474 : 473);
+  final epyear = 474 + (epbase % 2820);
+  final monthDays = month <= 7
+      ? (month - 1) * 31
+      : (month - 1) * 30 + 6;
+  return day +
+      monthDays +
+      ((epyear * 682 - 110) ~/ 2816) +
+      (epyear - 1) * 365 +
+      (epbase ~/ 2820) * 1029983 +
+      1948320;
+}
+
+DateTime _jalaliToGregorianDate(int year, int month, int day) {
+  final jdn = _jalaliToJdn(year, month, day);
+  var l = jdn + 68569;
+  final n = (4 * l) ~/ 146097;
+  l -= (146097 * n + 3) ~/ 4;
+  final i = (4000 * (l + 1)) ~/ 1461001;
+  l = l - (1461 * i) ~/ 4 + 31;
+  final j = (80 * l) ~/ 2447;
+  final gregorianDay = l - (2447 * j) ~/ 80;
+  final monthPart = j ~/ 11;
+  final gregorianMonth = j + 2 - 12 * monthPart;
+  final gregorianYear = 100 * (n - 49) + i + monthPart;
+  return DateTime(gregorianYear, gregorianMonth, gregorianDay);
+}
+
+int _jalaliMonthLength(int year, int month) {
+  if (month <= 6) return 31;
+  if (month <= 11) return 30;
+  return _jalaliToJdn(year + 1, 1, 1) -
+      _jalaliToJdn(year, 12, 1);
+}
+
+
 class CloseFriendsManagerSheet extends StatefulWidget {
   const CloseFriendsManagerSheet({super.key});
 
