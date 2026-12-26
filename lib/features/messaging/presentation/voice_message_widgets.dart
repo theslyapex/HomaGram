@@ -37,6 +37,7 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
   StreamSubscription<Amplitude>? _amplitudeSubscription;
   DateTime? _startedAt;
   Offset? _pointerOrigin;
+  bool _pointerHeld = false;
   Duration _duration = Duration.zero;
   double _amplitude = 0;
   bool _recording = false;
@@ -48,6 +49,7 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
   Future<void> _begin(PointerDownEvent event) async {
     if (!widget.enabled || _recording || _sending) return;
     _pointerOrigin = event.position;
+    _pointerHeld = true;
     try {
       if (!await _recorder.hasPermission()) {
         if (mounted) _showMessage('برای ضبط پیام صوتی، اجازهٔ میکروفون لازم است.');
@@ -81,10 +83,14 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
       });
       widget.onRecordingChanged?.call(true);
       HapticFeedback.mediumImpact();
+      if (!_pointerHeld) unawaited(_finishAndSend());
       _clock = Timer.periodic(const Duration(milliseconds: 100), (_) {
         final start = _startedAt;
         if (mounted && start != null) {
-          setState(() => _duration = DateTime.now().difference(start));
+          final elapsed = DateTime.now().difference(start);
+          setState(() => _duration = elapsed > const Duration(minutes: 5)
+              ? const Duration(minutes: 5) : elapsed);
+          if (elapsed >= const Duration(minutes: 5)) unawaited(_finishAndSend());
         }
       });
       _amplitudeSubscription = _recorder
@@ -110,6 +116,7 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
   }
 
   Future<void> _pointerUp(PointerEvent event) async {
+    _pointerHeld = false;
     if (!_recording || _locked) return;
     await _finishAndSend();
   }
@@ -118,6 +125,7 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
     if (!_recording || _sending) return;
     setState(() => _sending = true);
     final duration = _duration;
+    File? recordedFile;
     try {
       final path = await _recorder.stop();
       await _stopObservers();
@@ -128,13 +136,16 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
         return;
       }
       final file = File(path);
+      recordedFile = file;
       if (!await file.exists()) throw StateError('Recorded audio file not found');
       final bytes = await file.readAsBytes();
       await widget.onSend(bytes, duration);
-      if (await file.exists()) await file.delete();
     } catch (error) {
       if (mounted) _showMessage('ارسال پیام صوتی انجام نشد. دوباره تلاش کنید.');
     } finally {
+      if (recordedFile != null && await recordedFile.exists()) {
+        try { await recordedFile.delete(); } catch (_) {}
+      }
       if (mounted) {
         setState(() {
           _recording = false;
@@ -142,6 +153,7 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
           _sending = false;
           _recordingPath = null;
           _pointerOrigin = null;
+          _pointerHeld = false;
         });
         widget.onRecordingChanged?.call(false);
       }
@@ -149,6 +161,7 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
   }
 
   Future<void> _discard() async {
+    _pointerHeld = false;
     if (!_recording) return;
     try {
       final path = await _recorder.stop();
@@ -166,6 +179,7 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
         _sending = false;
         _recordingPath = null;
         _pointerOrigin = null;
+        _pointerHeld = false;
       });
       widget.onRecordingChanged?.call(false);
       if (_cancelled) HapticFeedback.heavyImpact();
