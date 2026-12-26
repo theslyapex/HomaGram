@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ui' as ui;
+import 'dart:math';
 
 import 'package:homagram/app/presentation/homagram_branding.dart';
 import 'package:flutter/material.dart';
@@ -40,7 +41,7 @@ class _ReelsScreenState extends State<ReelsScreen> {
     final client = AuthService.client;
     final uid = client.auth.currentUser!.id;
     final rows = await client.from('posts')
-        .select('id,author_id,author_username,author_display_name,caption,media_path,media_type,cover_path,created_at,is_public')
+        .select('id,author_id,author_username,author_display_name,caption,media_path,media_type,cover_path,created_at,is_public,view_count')
         .eq('is_reel', true)
         .order('created_at', ascending: false)
         .limit(60);
@@ -81,7 +82,7 @@ class _ReelsScreenState extends State<ReelsScreen> {
       if (targetIndex < 0) {
         try {
           final targetRow = await client.from('posts')
-              .select('id,author_id,author_username,author_display_name,caption,media_path,media_type,cover_path,created_at,is_public,is_reel')
+              .select('id,author_id,author_username,author_display_name,caption,media_path,media_type,cover_path,created_at,is_public,is_reel,view_count')
               .eq('id', widget.initialReelId!)
               .maybeSingle();
           if (targetRow != null) {
@@ -223,6 +224,13 @@ class _ReelCardState extends State<_ReelCard> with WidgetsBindingObserver {
   bool _busy = false;
   int _likes = 0;
   int _comments = 0;
+  int _views = 0;
+  bool _viewRecordedForPlayback = false;
+  bool _viewSubmitting = false;
+  String? _playbackViewToken;
+  DateTime? _lastViewAttemptAt;
+  final Stopwatch _viewStopwatch = Stopwatch();
+  Timer? _viewThresholdTimer;
   bool _showPlay = false;
   bool _muted = false;
 
@@ -233,6 +241,7 @@ class _ReelCardState extends State<_ReelCard> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _views = (widget.reel['view_count'] as num?)?.toInt() ?? 0;
     if (widget.isActive) _initialize();
     _loadInteractions();
   }
@@ -283,7 +292,12 @@ class _ReelCardState extends State<_ReelCard> with WidgetsBindingObserver {
       await controller.initialize().timeout(const Duration(seconds: 25));
       await controller.setLooping(true);
       await controller.setVolume(1);
-      if (widget.isActive) { await controller.play(); } else { await controller.pause(); }
+      if (widget.isActive) {
+        await controller.play();
+        _startViewTracking();
+      } else {
+        await controller.pause();
+      }
       if (mounted) setState(() => _loading = false);
     } catch (_) {
       if (mounted) setState(() => _loading = false);
@@ -307,8 +321,12 @@ class _ReelCardState extends State<_ReelCard> with WidgetsBindingObserver {
       final controller = _video;
       if (widget.isActive) {
         if (controller == null) { _initialize(); }
-        else if (controller.value.isInitialized) { controller.play(); }
+        else if (controller.value.isInitialized) {
+          controller.play();
+          _startViewTracking();
+        }
       } else if (controller != null && controller.value.isInitialized) {
+        _pauseViewTracking();
         controller.pause();
       }
     }
@@ -357,26 +375,97 @@ class _ReelCardState extends State<_ReelCard> with WidgetsBindingObserver {
     final controller = _video;
     if (controller == null || !controller.value.isInitialized) return;
     if (controller.value.isPlaying) {
+      _pauseViewTracking();
       controller.pause();
       setState(() => _showPlay = true);
     } else {
       controller.play();
+      _startViewTracking();
       setState(() => _showPlay = false);
+    }
+  }
+
+  String _newPlaybackViewToken() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+  }
+
+  void _startViewTracking() {
+    if (_viewRecordedForPlayback || !widget.isActive) return;
+    if (!_viewStopwatch.isRunning) _viewStopwatch.start();
+    _viewThresholdTimer ??= Timer.periodic(
+      const Duration(milliseconds: 250),
+      (_) {
+        final controller = _video;
+        if (!mounted || !widget.isActive || controller == null ||
+            !controller.value.isInitialized || !controller.value.isPlaying) {
+          _pauseViewTracking();
+          return;
+        }
+        if (_viewStopwatch.elapsed >= const Duration(seconds: 3)) {
+          final lastAttempt = _lastViewAttemptAt;
+          if (!_viewSubmitting &&
+              (lastAttempt == null ||
+                  DateTime.now().difference(lastAttempt) >= const Duration(seconds: 5))) {
+            _recordReelView();
+          }
+        }
+      },
+    );
+  }
+
+  void _pauseViewTracking() {
+    if (_viewStopwatch.isRunning) _viewStopwatch.stop();
+    _viewThresholdTimer?.cancel();
+    _viewThresholdTimer = null;
+  }
+
+  Future<void> _recordReelView() async {
+    if (_viewRecordedForPlayback || _viewSubmitting) return;
+    _viewSubmitting = true;
+    _lastViewAttemptAt = DateTime.now();
+    _playbackViewToken ??= _newPlaybackViewToken();
+    try {
+      final result = await AuthService.client.rpc(
+        'record_reel_view',
+        params: {
+          'p_post_id': _id,
+          'p_playback_token': _playbackViewToken,
+        },
+      );
+      final count = result is num ? result.toInt() : int.tryParse('$result');
+      if (!mounted) return;
+      setState(() {
+        _views = count ?? (_views + 1);
+        _viewRecordedForPlayback = true;
+      });
+      _pauseViewTracking();
+    } catch (_) {
+      // Retry with the same idempotency token after a short delay.
+    } finally {
+      _viewSubmitting = false;
     }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      _pauseViewTracking();
       _video?.pause();
     } else if (state == AppLifecycleState.resumed && widget.isActive) {
       _video?.play();
+      _startViewTracking();
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _pauseViewTracking();
     _video?.dispose();
     super.dispose();
   }
@@ -829,6 +918,12 @@ class _ReelCardState extends State<_ReelCard> with WidgetsBindingObserver {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  _action(
+                    Icons.visibility_rounded,
+                    _views.toString(),
+                    onTap: () {},
+                  ),
+                  const SizedBox(height: 17),
                   _action(
                     Icons.mode_comment_rounded,
                     _comments.toString(),
