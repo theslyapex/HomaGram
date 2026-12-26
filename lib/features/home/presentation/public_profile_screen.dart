@@ -12,6 +12,7 @@ import 'story_highlights.dart';
 import 'stories_screen.dart' show StoryViewerScreen;
 import '../data/story_service.dart';
 import 'feed_screen.dart' show PostCard;
+import 'saved_posts_screen.dart';
 import 'reels_screen.dart';
 import '../../../core/utils/persian_date.dart';
 import '../../../l10n/generated/app_localizations.dart';
@@ -255,11 +256,22 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
       appBar: AppBar(
         title: Text(_isMe ? _t.myProfile : _t.userProfile),
         actions: [
-          if (_isMe) HomaGramSpringPress(child: IconButton(
-            tooltip: _t.editProfileSettings,
-            onPressed: _editProfile,
-            icon: const Icon(Icons.edit_outlined),
-          )),
+          if (_isMe) ...[
+            HomaGramSpringPress(child: IconButton(
+              tooltip: 'ذخیره‌شده‌ها',
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const SavedPostsScreen(),
+                ),
+              ),
+              icon: const Icon(Icons.bookmark_border_rounded),
+            )),
+            HomaGramSpringPress(child: IconButton(
+              tooltip: _t.editProfileSettings,
+              onPressed: _editProfile,
+              icon: const Icon(Icons.edit_outlined),
+            )),
+          ],
         ],
       ),
       body: _loading ? const Center(child: CircularProgressIndicator())
