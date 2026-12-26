@@ -9,6 +9,7 @@ import 'package:gal/gal.dart';
 import 'package:screen_protector/screen_protector.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
+import 'voice_message_widgets.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/messaging_service.dart';
@@ -42,6 +43,8 @@ class _ChatScreenState extends State<ChatScreen> {
   String _presenceLabel = '';
   bool _loading = true;
   bool _sending = false;
+  bool _voiceRecording = false;
+  final GlobalKey _voiceRecorderKey = GlobalKey();
   String? _error;
   String? _replyToId;
   String? _replyToBody;
@@ -324,6 +327,28 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  Future<void> _sendVoice(Uint8List bytes, Duration duration) async {
+    if (_sending || !_canSendMedia) return;
+    setState(() => _sending = true);
+    try {
+      await MessagingService.sendMediaMessage(
+        conversationId: widget.conversationId,
+        bytes: bytes,
+        fileName: 'voice_${DateTime.now().millisecondsSinceEpoch}.m4a',
+        mimeType: 'audio/mp4',
+        durationMs: duration.inMilliseconds,
+        replyToId: _replyToId,
+      );
+      if (mounted) setState(() { _replyToId = null; _replyToBody = null; });
+      await _refresh();
+    } catch (error) {
+      debugPrint('HomaGram voice message send failed: $error');
+      rethrow;
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
   Future<void> _send() async {
     if (_sending || !_canSendText || _controller.text.trim().isEmpty) return;
     final text = _controller.text;
@@ -573,7 +598,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                       if (deleted)
                                         Text(_t.messageDeletedBy(message['deleted_by_name'] as String? ?? _t.userFallback),
                                           style: TextStyle(color: colors.onSurfaceVariant, height: 1.6))
-                                      else
+                                      else if (!((message['attachments'] as List? ?? []).any((a) => (a as Map<String, dynamic>)['mime_type']?.toString().startsWith('audio/') == true)))
                                         _messageContent(message['body'] as String? ?? '', colors),
                                       if (!deleted && (message['reactions'] as List? ?? []).isNotEmpty)
                                         _reactionSummary(message),
@@ -645,37 +670,65 @@ class _ChatScreenState extends State<ChatScreen> {
                   Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  IconButton(
-                    tooltip: _canSendMedia ? _t.addMedia : _t.mediaSendingDisabled,
-                    onPressed: _sending || !_canSendMedia ? null : _pickMedia,
-                    icon: const Icon(Icons.add_circle_outline_rounded),
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: _controller,
-                      enabled: _canSendText,
-                      minLines: 1,
-                      maxLines: 5,
-                      textInputAction: TextInputAction.newline,
-                      decoration: InputDecoration(
-                        hintText: _canSendText ? _t.writeMessage : _t.messagingDisabled,
-                        filled: true,
-                        fillColor: colors.surfaceContainerHighest.withValues(alpha: .65),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(22),
-                          borderSide: BorderSide.none,
+                  if (!_voiceRecording) ...[
+                    IconButton(
+                      tooltip: _canSendMedia ? _t.addMedia : _t.mediaSendingDisabled,
+                      onPressed: _sending || !_canSendMedia ? null : _pickMedia,
+                      icon: const Icon(Icons.add_circle_outline_rounded),
+                    ),
+                    Expanded(
+                      child: TextField(
+                        controller: _controller,
+                        enabled: _canSendText,
+                        minLines: 1,
+                        maxLines: 5,
+                        textInputAction: TextInputAction.newline,
+                        decoration: InputDecoration(
+                          hintText: _canSendText ? _t.writeMessage : _t.messagingDisabled,
+                          filled: true,
+                          fillColor: colors.surfaceContainerHighest.withValues(alpha: .65),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(22),
+                            borderSide: BorderSide.none,
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
                         ),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton.filled(
-                    onPressed: _sending || !_canSendText ? null : _send,
-                    icon: _sending
-                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.send_rounded),
-                  ),
+                    const SizedBox(width: 8),
+                    IconButton.filled(
+                      onPressed: _sending || !_canSendText ? null : _send,
+                      icon: _sending
+                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.send_rounded),
+                    ),
+                    const SizedBox(width: 6),
+                    SizedBox(
+                      width: 48,
+                      child: VoiceRecorderButton(
+                        key: _voiceRecorderKey,
+                        enabled: !_sending && _canSendMedia,
+                        onRecordingChanged: (value) {
+                          if (mounted && _voiceRecording != value) {
+                            setState(() => _voiceRecording = value);
+                          }
+                        },
+                        onSend: _sendVoice,
+                      ),
+                    ),
+                  ] else
+                    Expanded(
+                      child: VoiceRecorderButton(
+                        key: _voiceRecorderKey,
+                        enabled: !_sending && _canSendMedia,
+                        onRecordingChanged: (value) {
+                          if (mounted && _voiceRecording != value) {
+                            setState(() => _voiceRecording = value);
+                          }
+                        },
+                        onSend: _sendVoice,
+                      ),
+                    ),
                 ],
               ),
                 ],
@@ -2074,6 +2127,16 @@ class _ChatScreenState extends State<ChatScreen> {
               icon: const Icon(Icons.visibility_rounded),
             ),
         ]),
+      );
+    }
+    if (mime.startsWith('audio/')) {
+      if (url == null) return Padding(padding: const EdgeInsets.all(8), child: Text(_t.mediaUnavailable));
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: VoiceMessagePlayer(
+          url: url,
+          durationMs: attachment['duration_ms'] as int?,
+        ),
       );
     }
     if (url == null) return Padding(padding: EdgeInsets.all(8), child: Text(_t.mediaUnavailable));

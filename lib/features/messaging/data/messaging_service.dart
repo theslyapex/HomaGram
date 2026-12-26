@@ -326,7 +326,7 @@ class MessagingService {
       }
     }
     final attachments = await _client.from('message_attachments')
-        .select('id,message_id,storage_path,uploader_id,mime_type,file_name,size_bytes,is_view_once')
+        .select('id,message_id,storage_path,uploader_id,mime_type,file_name,size_bytes,is_view_once,duration_ms')
         .inFilter('message_id', ids);
     final timedAttachmentIds = attachments
         .where((item) => item['is_view_once'] == true)
@@ -416,6 +416,8 @@ class MessagingService {
     required String fileName,
     required String mimeType,
     bool viewOnce = false,
+    int? durationMs,
+    String? replyToId,
   }) async {
     if (viewOnce && !mimeType.startsWith('image/')) {
       throw ArgumentError('تصویر زمان‌دار فقط برای تصویر پشتیبانی می‌شود.');
@@ -441,6 +443,7 @@ class MessagingService {
       final inserted = await _client.from('messages').insert({
         'conversation_id': conversationId, 'sender_id': _userId,
         'message_type': kind, 'body': label,
+        if (replyToId != null) 'reply_to_id': replyToId,
       }).select('id').single();
       messageId = inserted['id'] as String;
       path = '$conversationId/$_userId/$messageId/$normalizedName';
@@ -460,6 +463,7 @@ class MessagingService {
         'uploader_id': _userId, 'storage_path': path,
         'mime_type': mimeType, 'size_bytes': bytes.length,
         'file_name': normalizedName, 'is_view_once': viewOnce,
+        if (durationMs != null) 'duration_ms': durationMs,
       });
     } catch (error, stackTrace) {
       // Keep the precise failing stage in device logs; don't silently mask the
@@ -671,7 +675,23 @@ class MessagingService {
   }
 
   static Future<void> deleteMessage(String messageId) async {
+    final attachments = await _client.from('message_attachments')
+        .select('id,storage_path,uploader_id')
+        .eq('message_id', messageId);
     await _client.rpc('delete_conversation_message', params: {'p_message_id': messageId});
+    final own = attachments.where((row) => row['uploader_id'] == _userId).toList();
+    for (final attachment in own) {
+      final path = attachment['storage_path'] as String?;
+      if (path == null) continue;
+      try {
+        await _client.storage.from('chat-media').remove([path]);
+        await _client.from('message_attachments').delete()
+            .eq('id', attachment['id'] as String)
+            .eq('uploader_id', _userId);
+      } catch (error) {
+        debugPrint('HomaGram attachment cleanup failed after message deletion: $error');
+      }
+    }
   }
 
   static Future<void> toggleMessageStar(String messageId) async {

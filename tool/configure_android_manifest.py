@@ -17,6 +17,7 @@ def main() -> int:
     root = tree.getroot()
     required_permissions = (
         "android.permission.INTERNET",
+        "android.permission.RECORD_AUDIO",
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.WRITE_EXTERNAL_STORAGE",
     )

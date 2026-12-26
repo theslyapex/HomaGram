@@ -1,8 +1,10 @@
 import 'package:homagram/app/presentation/homagram_branding.dart';
 import 'dart:async';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/cache/story_video_cache.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -13,6 +15,7 @@ import 'create_post_screen.dart';
 import 'public_profile_screen.dart';
 import 'stories_screen.dart';
 import '../../messaging/data/messaging_service.dart';
+import '../../messaging/presentation/voice_message_widgets.dart';
 import '../../../core/utils/persian_date.dart';
 
 class FeedScreen extends StatefulWidget {
@@ -864,6 +867,8 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
   String? _replyTo;
   String? _replyName;
   bool _likeBusy = false;
+  bool _voiceRecording = false;
+  final GlobalKey _voiceRecorderKey = GlobalKey();
   String get _uid => AuthService.client.auth.currentUser!.id;
 
   @override
@@ -874,12 +879,21 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
   Future<void> _load() async {
     try {
       final rows = await AuthService.client.from('post_comments')
-        .select('id,user_id,parent_id,body,created_at')
+        .select('id,user_id,parent_id,body,created_at,audio_path,audio_duration_ms')
         .eq('post_id', widget.postId).order('created_at');
       final ids = rows.map((e) => e['user_id'] as String).toSet().toList();
       final profiles = ids.isEmpty ? <dynamic>[] : await AuthService.client.from('profiles')
         .select('id,username,display_name,avatar_path').inFilter('id', ids);
       final map = {for (final p in profiles) p['id'] as String: Map<String,dynamic>.from(p)};
+      final audioPaths = rows.map((e) => e['audio_path'] as String?)
+        .whereType<String>().toSet();
+      final audioUrls = <String, String>{};
+      for (final path in audioPaths) {
+        try {
+          audioUrls[path] = await AuthService.client.storage
+              .from('post-audio').createSignedUrl(path, 3600);
+        } catch (_) {}
+      }
       final commentIds = rows.map((e) => e['id'] as String).toList();
       final likes = commentIds.isEmpty ? <dynamic>[] : await AuthService.client.from('post_comment_likes')
         .select('comment_id,user_id').inFilter('comment_id', commentIds);
@@ -899,6 +913,8 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
       setState(() { _comments = rows.map((r) {
         final m = Map<String,dynamic>.from(r);
         m['profile'] = map[m['user_id']];
+        final audioPath = m['audio_path'] as String?;
+        m['audio_url'] = audioPath == null ? null : audioUrls[audioPath];
         m['like_count'] = likeCounts[m['id']] ?? 0;
         m['liked_by_me'] = myLikes.contains(m['id']);
         final avatarPath = (m['profile'] as Map<String,dynamic>?)?['avatar_path'] as String?;
@@ -929,6 +945,68 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
         SnackBar(content: Text(_t.feedCommentLikeFailed)),
       );
     } finally { if (mounted) setState(() => _likeBusy = false); }
+  }
+
+  Future<void> _sendVoiceComment(Uint8List bytes, Duration duration) async {
+    final path = '$_uid/${DateTime.now().microsecondsSinceEpoch}.m4a';
+    try {
+      final inserted = await AuthService.client.from('post_comments').insert({
+        'post_id': widget.postId,
+        'user_id': _uid,
+        'parent_id': _replyTo,
+        'body': null,
+        'audio_path': path,
+        'audio_duration_ms': duration.inMilliseconds,
+      }).select('id').single();
+      try {
+        await AuthService.client.storage.from('post-audio').uploadBinary(
+          path,
+          bytes,
+          fileOptions: FileOptions(
+            contentType: 'audio/mp4',
+            cacheControl: '3600',
+            upsert: false,
+          ),
+        );
+      } catch (_) {
+        try {
+          await AuthService.client.storage.from('post-audio').remove([path]);
+        } catch (_) {}
+        await AuthService.client.from('post_comments').delete()
+            .eq('id', inserted['id'] as String).eq('user_id', _uid);
+        rethrow;
+      }
+      if (!mounted) return;
+      setState(() { _replyTo = null; _replyName = null; });
+      await _load();
+    } catch (error) {
+      debugPrint('HomaGram voice comment failed: $error');
+      rethrow;
+    }
+  }
+
+  Future<void> _deleteVoiceComment(Map<String, dynamic> comment) async {
+    final id = comment['id'] as String;
+    final path = comment['audio_path'] as String?;
+    try {
+      final childRows = await AuthService.client.from('post_comments')
+          .select('audio_path').eq('parent_id', id);
+      final paths = <String>[
+        if (path != null) path,
+        ...childRows.map((row) => row['audio_path'] as String?).whereType<String>(),
+      ];
+      if (paths.isNotEmpty) {
+        await AuthService.client.storage.from('post-audio').remove(paths);
+      }
+      await AuthService.client.from('post_comments').delete()
+          .eq('id', id).eq('user_id', _uid);
+      await _load();
+    } catch (error) {
+      debugPrint('HomaGram voice comment delete failed: $error');
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('حذف پیام صوتی انجام نشد.')),
+      );
+    }
   }
 
   Future<void> _send() async {
@@ -984,7 +1062,19 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
                       HomaGramVerifiedBadge(userId: c['user_id'] as String?),
                     ]),
                     const SizedBox(height: 5),
-                    Text(c['body'] as String, style: const TextStyle(height: 1.75, fontSize: 13)),
+                    if (c['body'] != null)
+                      Text(c['body'] as String, style: const TextStyle(height: 1.75, fontSize: 13)),
+                    if (c['audio_path'] != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 5, bottom: 4),
+                        child: c['audio_url'] == null
+                            ? const Text('وویس در دسترس نیست', style: TextStyle(fontSize: 11))
+                            : VoiceMessagePlayer(
+                                url: c['audio_url'] as String,
+                                durationMs: c['audio_duration_ms'] as int?,
+                                compact: true,
+                              ),
+                      ),
                     const SizedBox(height: 7),
                     Row(children: [
                       Text(createdAt == null ? '' : persianDateTime(createdAt),
@@ -1004,6 +1094,13 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
                         }),
                         child: Text(_t.feedReply),
                       )),
+                      if (c['audio_path'] != null && c['user_id'] == _uid)
+                        IconButton(
+                          tooltip: 'حذف وویس',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => _deleteVoiceComment(c),
+                          icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                        ),
                     ]),
                   ])),
                 ]),
@@ -1017,11 +1114,34 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
               icon: const Icon(Icons.close, size: 18))),
           ]),
           Row(children: [
-            Expanded(child: TextField(controller: _controller, minLines: 1, maxLines: 4,
-              maxLength: 2000, decoration: InputDecoration(hintText: _t.feedCommentHint))),
-            HomaGramSpringPress(child: IconButton(onPressed: _sending ? null : _send,
-              icon: _sending ? const SizedBox(width: 18,height:18,child:CircularProgressIndicator(strokeWidth:2))
-                : const Icon(Icons.send_rounded, color: HomaGramTheme.turquoise))),
+            if (!_voiceRecording) ...[
+              Expanded(child: TextField(controller: _controller, minLines: 1, maxLines: 4,
+                maxLength: 2000, decoration: InputDecoration(hintText: _t.feedCommentHint))),
+              HomaGramSpringPress(child: IconButton(onPressed: _sending ? null : _send,
+                icon: _sending ? const SizedBox(width: 18,height:18,child:CircularProgressIndicator(strokeWidth:2))
+                  : const Icon(Icons.send_rounded, color: HomaGramTheme.turquoise))),
+              const SizedBox(width: 5),
+              SizedBox(width: 48, child: VoiceRecorderButton(
+                key: _voiceRecorderKey,
+                enabled: !_sending,
+                onRecordingChanged: (value) {
+                  if (mounted && _voiceRecording != value) {
+                    setState(() => _voiceRecording = value);
+                  }
+                },
+                onSend: _sendVoiceComment,
+              )),
+            ] else
+              Expanded(child: VoiceRecorderButton(
+                key: _voiceRecorderKey,
+                enabled: !_sending,
+                onRecordingChanged: (value) {
+                  if (mounted && _voiceRecording != value) {
+                    setState(() => _voiceRecording = value);
+                  }
+                },
+                onSend: _sendVoiceComment,
+              )),
           ]),
         ]))),
     ]),
