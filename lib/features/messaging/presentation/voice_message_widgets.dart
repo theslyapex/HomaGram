@@ -212,12 +212,26 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
   String _format(Duration value) =>
       '${value.inMinutes.toString().padLeft(2, '0')}:${(value.inSeconds % 60).toString().padLeft(2, '0')}';
 
+  Future<void> _disposeRecorder() async {
+    try {
+      if (_recording) await _recorder.cancel();
+    } catch (_) {}
+    final path = _recordingPath;
+    if (path != null) {
+      try {
+        final file = File(path);
+        if (await file.exists()) await file.delete();
+      } catch (_) {}
+    }
+    try { await _recorder.dispose(); } catch (_) {}
+  }
+
   @override
   void dispose() {
     _clock?.cancel();
-    _amplitudeSubscription?.cancel();
-    if (_recording) unawaited(_recorder.cancel());
-    _recorder.dispose();
+    final subscription = _amplitudeSubscription;
+    if (subscription != null) unawaited(subscription.cancel());
+    unawaited(_disposeRecorder());
     super.dispose();
   }
 
@@ -395,7 +409,7 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
 
   @override
   void dispose() {
-    _player.dispose();
+    unawaited(_player.dispose());
     super.dispose();
   }
 
