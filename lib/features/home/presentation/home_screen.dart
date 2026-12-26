@@ -543,7 +543,7 @@ class _CreateActionCard extends StatelessWidget {
             Container(width: 43, height: 43,
               decoration: BoxDecoration(color: color.withValues(alpha: .16), borderRadius: BorderRadius.circular(15)),
               child: Icon(icon, color: color, size: 24)),
-            const Spacer(),
+            const SizedBox(height: 18),
             Text(title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
             const SizedBox(height: 5),
             Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis,
