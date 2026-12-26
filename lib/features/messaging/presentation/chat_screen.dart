@@ -44,6 +44,7 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _loading = true;
   bool _sending = false;
   bool _voiceRecording = false;
+  final GlobalKey _voiceRecorderKey = GlobalKey();
   String? _error;
   String? _replyToId;
   String? _replyToBody;
@@ -675,43 +676,42 @@ class _ChatScreenState extends State<ChatScreen> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   if (!_voiceRecording) ...[
-                  IconButton(
-                    tooltip: _canSendMedia ? _t.addMedia : _t.mediaSendingDisabled,
-                    onPressed: _sending || !_canSendMedia ? null : _pickMedia,
-                    icon: const Icon(Icons.add_circle_outline_rounded),
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: _controller,
-                      enabled: _canSendText,
-                      minLines: 1,
-                      maxLines: 5,
-                      textInputAction: TextInputAction.newline,
-                      decoration: InputDecoration(
-                        hintText: _canSendText ? _t.writeMessage : _t.messagingDisabled,
-                        filled: true,
-                        fillColor: colors.surfaceContainerHighest.withValues(alpha: .65),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(22),
-                          borderSide: BorderSide.none,
+                    IconButton(
+                      tooltip: _canSendMedia ? _t.addMedia : _t.mediaSendingDisabled,
+                      onPressed: _sending || !_canSendMedia ? null : _pickMedia,
+                      icon: const Icon(Icons.add_circle_outline_rounded),
+                    ),
+                    Expanded(
+                      child: TextField(
+                        controller: _controller,
+                        enabled: _canSendText,
+                        minLines: 1,
+                        maxLines: 5,
+                        textInputAction: TextInputAction.newline,
+                        decoration: InputDecoration(
+                          hintText: _canSendText ? _t.writeMessage : _t.messagingDisabled,
+                          filled: true,
+                          fillColor: colors.surfaceContainerHighest.withValues(alpha: .65),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(22),
+                            borderSide: BorderSide.none,
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
                         ),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton.filled(
-                    onPressed: _sending || !_canSendText ? null : _send,
-                    icon: _sending
-                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.send_rounded),
-                  ),
-                  const SizedBox(width: 6),
-                  ],
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerRight,
+                    const SizedBox(width: 8),
+                    IconButton.filled(
+                      onPressed: _sending || !_canSendText ? null : _send,
+                      icon: _sending
+                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.send_rounded),
+                    ),
+                    const SizedBox(width: 6),
+                    SizedBox(
+                      width: 48,
                       child: VoiceRecorderButton(
+                        key: _voiceRecorderKey,
                         enabled: !_sending && _canSendMedia,
                         onRecordingChanged: (value) {
                           if (mounted && _voiceRecording != value) {
@@ -721,7 +721,19 @@ class _ChatScreenState extends State<ChatScreen> {
                         onSend: _sendVoice,
                       ),
                     ),
-                  ),
+                  ] else
+                    Expanded(
+                      child: VoiceRecorderButton(
+                        key: _voiceRecorderKey,
+                        enabled: !_sending && _canSendMedia,
+                        onRecordingChanged: (value) {
+                          if (mounted && _voiceRecording != value) {
+                            setState(() => _voiceRecording = value);
+                          }
+                        },
+                        onSend: _sendVoice,
+                      ),
+                    ),
                 ],
               ),
                 ],
