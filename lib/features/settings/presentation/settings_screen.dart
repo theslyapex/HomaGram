@@ -7,6 +7,7 @@ import '../../../app/theme/app_theme.dart';
 import '../../notifications/presentation/notifications_screen.dart';
 import '../../support/presentation/support_chat_screen.dart';
 import 'two_step_verification_screen.dart';
+import '../../auth/data/auth_service.dart';
 import '../../verification/presentation/verification_request_screen.dart';
 import 'bug_report_settings_screen.dart';
 import 'account_preferences_screen.dart';
@@ -148,7 +149,11 @@ class SettingsScreen extends StatelessWidget {
                 HomaGramSpringPress(child: FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(_t(context).signOut))),
               ],
             ));
-            if (ok == true) await Supabase.instance.client.auth.signOut();
+            if (ok == true) {
+              await AuthService.signOutThisDevice();
+              if (!context.mounted) return;
+              Navigator.of(context).popUntil((route) => route.isFirst);
+            }
           },
           icon: const Icon(Icons.logout_rounded),
           label: Text(_t(context).signOut, style: TextStyle(fontFamily: 'Estedad')),
