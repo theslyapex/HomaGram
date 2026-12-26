@@ -1019,6 +1019,7 @@ class _FeedVideo extends StatefulWidget {
 
 class _FeedVideoState extends State<_FeedVideo> {
   late final VideoPlayerController _controller;
+  bool _hasStarted = false;
   late final Future<void> _initialized;
 
   @override
@@ -1040,33 +1041,51 @@ class _FeedVideoState extends State<_FeedVideo> {
     builder: (context, snapshot) {
       if (snapshot.hasError) return const _MediaError();
       if (snapshot.connectionState != ConnectionState.done) {
-        return AspectRatio(
+        if (widget.coverUrl != null) {
+          // Let the cover's own dimensions determine its height while the
+          // video initializes, so landscape and portrait reels both retain
+          // the uploaded video's aspect ratio.
+          return Image.network(widget.coverUrl!, width: double.infinity,
+            fit: BoxFit.contain,
+            loadingBuilder: (context, child, progress) => progress == null
+                ? child
+                : const SizedBox(height: 180,
+                    child: Center(child: CircularProgressIndicator())),
+            errorBuilder: (_, __, ___) => const _MediaError());
+        }
+        return const AspectRatio(
           aspectRatio: 9 / 16,
-          child: Stack(fit: StackFit.expand, children: [
-            if (widget.coverUrl != null) Image.network(widget.coverUrl!, fit: BoxFit.cover),
-            Center(child: CircularProgressIndicator()),
-          ]),
+          child: Center(child: CircularProgressIndicator()),
         );
       }
       return GestureDetector(
         onTap: () => setState(() {
-          _controller.value.isPlaying ? _controller.pause() : _controller.play();
+          if (_controller.value.isPlaying) {
+            _controller.pause();
+          } else {
+            _hasStarted = true;
+            _controller.play();
+          }
         }),
         child: AspectRatio(
           aspectRatio: _controller.value.aspectRatio,
           child: Stack(alignment: Alignment.center, children: [
             VideoPlayer(_controller),
+            if (!_hasStarted && widget.coverUrl != null)
+              Positioned.fill(child: Image.network(widget.coverUrl!, fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const SizedBox.shrink())),
             if (!_controller.value.isPlaying)
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: const BoxDecoration(color: Color(0x88000000), shape: BoxShape.circle),
                 child: const Icon(Icons.play_arrow_rounded, size: 38, color: Colors.white),
               ),
-            Positioned(
-              left: 8, right: 8, bottom: 8,
-              child: VideoProgressIndicator(_controller, allowScrubbing: true,
-                  colors: const VideoProgressColors(playedColor: HomaGramTheme.turquoise)),
-            ),
+            if (_hasStarted)
+              Positioned(
+                left: 8, right: 8, bottom: 8,
+                child: VideoProgressIndicator(_controller, allowScrubbing: true,
+                    colors: const VideoProgressColors(playedColor: HomaGramTheme.turquoise)),
+              ),
           ]),
         ),
       );

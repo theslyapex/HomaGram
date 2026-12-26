@@ -29,6 +29,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
   XFile? _media;
   String? _mediaType;
   Uint8List? _coverBytes;
+  double? _videoAspectRatio;
   bool _posting = false, _editing = false;
   double _uploadProgress = 0;
   bool get _isReel => _mediaType == 'video';
@@ -61,23 +62,34 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
     }
   }
 
-  Future<XFile?> _cropImage(XFile file) async {
+  Future<XFile?> _cropImage(XFile file, {double? aspectRatio}) async {
+    final ratioX = aspectRatio == null ? null : (aspectRatio * 1000).round().clamp(1, 10000).toDouble();
+    final ratioY = aspectRatio == null ? null : 1000.0;
     final cropped = await ImageCropper().cropImage(
       sourcePath: file.path, maxWidth: 1920, maxHeight: 1920,
+      aspectRatio: aspectRatio == null
+          ? null
+          : CropAspectRatio(ratioX: ratioX!, ratioY: ratioY!),
       compressFormat: ImageCompressFormat.jpg, compressQuality: 88,
       uiSettings: [
         AndroidUiSettings(
           toolbarTitle: _t.createSelectCoverFrame, toolbarColor: HomaGramTheme.navy,
           toolbarWidgetColor: Colors.white, backgroundColor: Colors.black,
           activeControlsWidgetColor: HomaGramTheme.turquoise,
-          initAspectRatio: CropAspectRatioPreset.original, lockAspectRatio: false,
-          aspectRatioPresets: [CropAspectRatioPreset.original, CropAspectRatioPreset.square,
-            CropAspectRatioPreset.ratio3x2, CropAspectRatioPreset.ratio4x3, CropAspectRatioPreset.ratio16x9],
+          initAspectRatio: CropAspectRatioPreset.original, lockAspectRatio: aspectRatio != null,
+          aspectRatioPresets: aspectRatio == null
+              ? [CropAspectRatioPreset.original, CropAspectRatioPreset.square,
+                  CropAspectRatioPreset.ratio3x2, CropAspectRatioPreset.ratio4x3, CropAspectRatioPreset.ratio16x9]
+              : [CropAspectRatioPreset.original],
         ),
         IOSUiSettings(
           title: _t.createSelectCoverFrame, doneButtonTitle: _t.createConfirm, cancelButtonTitle: _t.createCancel,
-          aspectRatioPresets: [CropAspectRatioPreset.original, CropAspectRatioPreset.square,
-            CropAspectRatioPreset.ratio3x2, CropAspectRatioPreset.ratio4x3, CropAspectRatioPreset.ratio16x9],
+          aspectRatioLockEnabled: aspectRatio != null,
+          resetAspectRatioEnabled: aspectRatio == null,
+          aspectRatioPresets: aspectRatio == null
+              ? [CropAspectRatioPreset.original, CropAspectRatioPreset.square,
+                  CropAspectRatioPreset.ratio3x2, CropAspectRatioPreset.ratio4x3, CropAspectRatioPreset.ratio16x9]
+              : [CropAspectRatioPreset.original],
         ),
       ],
     );
@@ -104,13 +116,29 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
       return;
     }
     Uint8List? cover;
+    double? videoAspectRatio;
     if (type == 'video') {
+      final controller = VideoPlayerController.file(File(file.path));
+      try {
+        await controller.initialize();
+        videoAspectRatio = controller.value.aspectRatio;
+        if (!videoAspectRatio.isFinite || videoAspectRatio <= 0) {
+          throw StateError('Invalid video dimensions');
+        }
+      } finally {
+        await controller.dispose();
+      }
       cover = await VideoThumbnail.thumbnailData(
         video: file.path, imageFormat: ImageFormat.JPEG, maxWidth: 900, quality: 88, timeMs: 1000,
       );
       if (cover == null) { _notice(_t.createVideoPreviewFailed, error: true); return; }
     }
-    if (mounted) setState(() { _media = file; _mediaType = type; _coverBytes = cover; });
+    if (mounted) setState(() {
+      _media = file;
+      _mediaType = type;
+      _coverBytes = cover;
+      _videoAspectRatio = videoAspectRatio;
+    });
   }
 
   Future<void> _editSelectedMedia() async {
@@ -130,7 +158,12 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
     try {
       final picked = await _picker.pickImage(source: ImageSource.gallery, maxWidth: 1800, maxHeight: 2400, imageQuality: 94);
       if (picked == null) return;
-      final cropped = await _cropImage(picked);
+      final ratio = _videoAspectRatio;
+      if (ratio == null || !ratio.isFinite || ratio <= 0) {
+        _notice(_t.createVideoPreviewFailed, error: true);
+        return;
+      }
+      final cropped = await _cropImage(picked, aspectRatio: ratio);
       if (cropped == null) return;
       final bytes = await cropped.readAsBytes();
       if (bytes.length > 15 * 1024 * 1024) { _notice(_t.createCoverLimit, error: true); return; }
@@ -147,6 +180,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
     try {
       controller = VideoPlayerController.file(File(media.path));
       await controller.initialize();
+      final previewAspectRatio = _videoAspectRatio ?? controller.value.aspectRatio;
       final durationMs = controller.value.duration.inMilliseconds;
       if (durationMs <= 0 || !mounted) return;
       int selectedMs = (durationMs ~/ 10).clamp(0, durationMs), requestId = 0;
@@ -211,7 +245,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
               Text(_t.createSelectCoverFrame, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
               const SizedBox(height: 14),
               ClipRRect(borderRadius: BorderRadius.circular(18), child: AspectRatio(
-                aspectRatio: 9 / 16,
+                aspectRatio: previewAspectRatio,
                 child: preview == null || previewMs != selectedMs
                     ? const ColoredBox(
                         color: Colors.black12,
@@ -359,7 +393,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
         borderRadius: BorderRadius.circular(24), border: Border.all(color: Theme.of(context).dividerColor.withValues(alpha: .2))),
       clipBehavior: Clip.antiAlias,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        AspectRatio(aspectRatio: isVideo ? 9 / 13 : 4 / 5, child: Stack(fit: StackFit.expand, children: [
+        AspectRatio(aspectRatio: isVideo ? (_videoAspectRatio ?? 9 / 16) : 4 / 5, child: Stack(fit: StackFit.expand, children: [
           if (isVideo && _coverBytes != null) Image.memory(_coverBytes!, fit: BoxFit.cover)
           else if (!isVideo) Image.file(File(_media!.path), fit: BoxFit.cover,
             errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image_outlined))),
@@ -378,7 +412,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
           ])),
           HomaGramSpringPress(child: IconButton(onPressed: _posting || _editing ? null : _editSelectedMedia, icon: const Icon(Icons.tune_rounded))),
           HomaGramSpringPress(child: IconButton(onPressed: _posting || _editing ? null : () => setState(() {
-            _media = null; _mediaType = null; _coverBytes = null;
+            _media = null; _mediaType = null; _coverBytes = null; _videoAspectRatio = null;
           }), icon: const Icon(Icons.close_rounded))),
         ])),
         if (isVideo) Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: Row(children: [
