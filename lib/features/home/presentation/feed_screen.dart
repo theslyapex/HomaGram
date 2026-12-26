@@ -1,5 +1,6 @@
 import 'package:homagram/app/presentation/homagram_branding.dart';
 import 'dart:async';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
@@ -961,7 +962,7 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
         await AuthService.client.storage.from('post-audio').uploadBinary(
           path,
           bytes,
-          fileOptions: const FileOptions(
+          fileOptions: FileOptions(
             contentType: 'audio/mp4',
             cacheControl: '3600',
             upsert: false,
