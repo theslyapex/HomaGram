@@ -442,7 +442,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ],
                 ),
-                child: Row(
+                child: SizedBox(
+                  height: 66,
+                  child: Row(
                   children: [
                     _buildNavItem(
                       index: 0,
@@ -480,6 +482,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     BoxShadow(color: HomaGramTheme.turquoise.withValues(alpha: .30),
                                       blurRadius: 13, offset: const Offset(0, 5)),
                                   ],
+                  ),
                                 ),
                                 child: const Icon(Icons.add_rounded, color: Colors.white, size: 31),
                               ),
