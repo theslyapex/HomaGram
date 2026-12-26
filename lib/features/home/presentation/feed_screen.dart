@@ -1041,12 +1041,21 @@ class _FeedVideoState extends State<_FeedVideo> {
     builder: (context, snapshot) {
       if (snapshot.hasError) return const _MediaError();
       if (snapshot.connectionState != ConnectionState.done) {
-        return AspectRatio(
+        if (widget.coverUrl != null) {
+          // Let the cover's own dimensions determine its height while the
+          // video initializes, so landscape and portrait reels both retain
+          // the uploaded video's aspect ratio.
+          return Image.network(widget.coverUrl!, width: double.infinity,
+            fit: BoxFit.contain,
+            loadingBuilder: (context, child, progress) => progress == null
+                ? child
+                : const SizedBox(height: 180,
+                    child: Center(child: CircularProgressIndicator())),
+            errorBuilder: (_, __, ___) => const _MediaError());
+        }
+        return const AspectRatio(
           aspectRatio: 9 / 16,
-          child: Stack(fit: StackFit.expand, children: [
-            if (widget.coverUrl != null) Image.network(widget.coverUrl!, fit: BoxFit.cover),
-            Center(child: CircularProgressIndicator()),
-          ]),
+          child: Center(child: CircularProgressIndicator()),
         );
       }
       return GestureDetector(
