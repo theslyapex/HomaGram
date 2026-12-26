@@ -40,11 +40,22 @@ class _ReelsScreenState extends State<ReelsScreen> {
   Future<List<Map<String, dynamic>>> _loadReels() async {
     final client = AuthService.client;
     final uid = client.auth.currentUser!.id;
-    final rows = await client.from('posts')
-        .select('id,author_id,author_username,author_display_name,caption,media_path,media_type,cover_path,created_at,is_public,view_count')
-        .eq('is_reel', true)
-        .order('created_at', ascending: false)
-        .limit(60);
+    dynamic rows;
+    try {
+      rows = await client.from('posts')
+          .select('id,author_id,author_username,author_display_name,caption,media_path,media_type,cover_path,created_at,is_public,view_count')
+          .eq('is_reel', true)
+          .order('created_at', ascending: false)
+          .limit(60);
+    } catch (_) {
+      // Keep Reels available if the view-count migration has not reached this
+      // database yet. The counter remains zero until the migration is applied.
+      rows = await client.from('posts')
+          .select('id,author_id,author_username,author_display_name,caption,media_path,media_type,cover_path,created_at,is_public')
+          .eq('is_reel', true)
+          .order('created_at', ascending: false)
+          .limit(60);
+    }
     final authorIds = rows.map((r) => r['author_id'] as String).toSet().toList();
     final profiles = authorIds.isEmpty ? <dynamic>[] : await client.from('profiles')
         .select('id,avatar_path').inFilter('id', authorIds);
@@ -81,10 +92,18 @@ class _ReelsScreenState extends State<ReelsScreen> {
       // feed page. Fetch that exact visible post instead of opening a blank page.
       if (targetIndex < 0) {
         try {
-          final targetRow = await client.from('posts')
-              .select('id,author_id,author_username,author_display_name,caption,media_path,media_type,cover_path,created_at,is_public,is_reel,view_count')
-              .eq('id', widget.initialReelId!)
-              .maybeSingle();
+          dynamic targetRow;
+          try {
+            targetRow = await client.from('posts')
+                .select('id,author_id,author_username,author_display_name,caption,media_path,media_type,cover_path,created_at,is_public,is_reel,view_count')
+                .eq('id', widget.initialReelId!)
+                .maybeSingle();
+          } catch (_) {
+            targetRow = await client.from('posts')
+                .select('id,author_id,author_username,author_display_name,caption,media_path,media_type,cover_path,created_at,is_public,is_reel')
+                .eq('id', widget.initialReelId!)
+                .maybeSingle();
+          }
           if (targetRow != null) {
             final target = Map<String, dynamic>.from(targetRow);
             final targetPath = target['media_path'] as String?;
@@ -184,19 +203,76 @@ class _ReelsScreenState extends State<ReelsScreen> {
     String? actionLabel,
   }) => Center(
     child: Padding(
-      padding: const EdgeInsets.all(28),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Icon(icon, size: 58, color: HomaGramTheme.turquoise),
-        const SizedBox(height: 16),
-        Text(title, textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
-        const SizedBox(height: 8),
-        Text(subtitle, textAlign: TextAlign.center,
-          style: const TextStyle(color: Color(0xFF8490A4), height: 1.6)),
-        const SizedBox(height: 18),
-        HomaGramSpringPress(child: FilledButton.icon(onPressed: onPressed,
-          icon: const Icon(Icons.add_rounded), label: Text(actionLabel ?? AppLocalizations.of(context)!.feedRetry))),
-      ]),
+      padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 340),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: const Color(0xFF111820),
+            borderRadius: BorderRadius.circular(28),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.07)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 30, 24, 26),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                width: 76,
+                height: 76,
+                decoration: BoxDecoration(
+                  color: HomaGramTheme.turquoise.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, size: 34, color: HomaGramTheme.turquoise),
+              ),
+              const SizedBox(height: 22),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontFamily: 'Estedad',
+                  fontSize: 19,
+                  height: 1.5,
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                  decoration: TextDecoration.none,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontFamily: 'Estedad',
+                  fontSize: 14,
+                  height: 1.9,
+                  color: Color(0xFFADB8C5),
+                  fontWeight: FontWeight.w400,
+                  decoration: TextDecoration.none,
+                ),
+              ),
+              const SizedBox(height: 24),
+              SizedBox(
+                width: double.infinity,
+                child: HomaGramSpringPress(
+                  child: FilledButton.icon(
+                    onPressed: onPressed,
+                    icon: const Icon(Icons.refresh_rounded, size: 20),
+                    label: Text(
+                      actionLabel ?? AppLocalizations.of(context)!.feedRetry,
+                      style: const TextStyle(
+                        fontFamily: 'Estedad',
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        decoration: TextDecoration.none,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ),
     ),
   );
 }
