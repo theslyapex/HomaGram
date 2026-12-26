@@ -619,6 +619,7 @@ class _PostCardState extends State<PostCard> {
     final caption = (post['caption'] as String? ?? '').trim();
     final mediaUrl = post['media_url'] as String?;
     final mediaType = post['media_type'] as String?;
+    final nextPost = widget.nextPost;
     final date = DateTime.tryParse(post['created_at'] as String? ?? '')?.toLocal();
     final dateText = date == null ? '' : persianDateTime(date);
     return Container(
@@ -663,10 +664,10 @@ class _PostCardState extends State<PostCard> {
                   coverUrl: post['cover_url'] as String?,
                   storagePath: post['media_path'] as String?,
                   userId: _userId,
-                  nextUrl: widget.nextPost?['media_type'] == 'video'
-                      ? widget.nextPost?['media_url'] as String? : null,
-                  nextStoragePath: widget.nextPost?['media_type'] == 'video'
-                      ? widget.nextPost?['media_path'] as String? : null,
+                  nextUrl: nextPost != null && nextPost['media_type'] == 'video'
+                      ? nextPost['media_url'] as String? : null,
+                  nextStoragePath: nextPost != null && nextPost['media_type'] == 'video'
+                      ? nextPost['media_path'] as String? : null,
                 )
                   : Image.network(mediaUrl, fit: BoxFit.cover,
                     loadingBuilder: (context, child, progress) => progress == null ? child
