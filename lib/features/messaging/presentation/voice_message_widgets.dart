@@ -38,6 +38,7 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
   DateTime? _startedAt;
   Offset? _pointerOrigin;
   bool _pointerHeld = false;
+  bool _pointerCancelled = false;
   Duration _duration = Duration.zero;
   double _amplitude = 0;
   bool _recording = false;
@@ -50,6 +51,7 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
     if (!widget.enabled || _recording || _sending) return;
     _pointerOrigin = event.position;
     _pointerHeld = true;
+    _pointerCancelled = false;
     try {
       if (!await _recorder.hasPermission()) {
         if (mounted) _showMessage('برای ضبط پیام صوتی، اجازهٔ میکروفون لازم است.');
@@ -83,7 +85,13 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
       });
       widget.onRecordingChanged?.call(true);
       HapticFeedback.mediumImpact();
-      if (!_pointerHeld) unawaited(_finishAndSend());
+      if (!_pointerHeld) {
+        if (_pointerCancelled) {
+          unawaited(_discard());
+        } else {
+          unawaited(_finishAndSend());
+        }
+      }
       _clock = Timer.periodic(const Duration(milliseconds: 100), (_) {
         final start = _startedAt;
         if (mounted && start != null) {
@@ -273,7 +281,11 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
       onPointerDown: _begin,
       onPointerMove: _move,
       onPointerUp: _pointerUp,
-      onPointerCancel: (_) => _discard(),
+      onPointerCancel: (_) {
+        _pointerCancelled = true;
+        _pointerHeld = false;
+        _discard();
+      },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 160),
         width: 48,
