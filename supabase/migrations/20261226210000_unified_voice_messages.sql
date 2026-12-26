@@ -2,6 +2,20 @@
 alter table public.message_attachments
   add column if not exists duration_ms integer;
 
+do $
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'message_attachments_duration_ms_check'
+      and conrelid = 'public.message_attachments'::regclass
+  ) then
+    alter table public.message_attachments
+      add constraint message_attachments_duration_ms_check
+      check (duration_ms is null or duration_ms between 500 and 300000);
+  end if;
+end;
+$;
+
 alter table public.post_comments
   alter column body drop not null,
   add column if not exists audio_path text,
