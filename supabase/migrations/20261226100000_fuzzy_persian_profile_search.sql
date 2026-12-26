@@ -18,7 +18,7 @@ as $$
         'g'
       ),
       'يكۍىأإآٱة',
-      'کیییAAAAه'
+      'یکییAAAAه'
     ),
     '[[:space:]‌]+',
     '',
@@ -70,8 +70,8 @@ as $$
       and (
         public.normalize_profile_search_text(p.display_name) like '%' || input.q || '%'
         or lower(p.username) like '%' || lower(input.q) || '%'
-        or public.normalize_profile_search_text(p.display_name) % input.q
-        or p.username % lower(input.q)
+        or public.normalize_profile_search_text(p.display_name) OPERATOR(extensions.%) input.q
+        or p.username OPERATOR(extensions.%) lower(input.q)
       )
   )
   select c.id, c.username, c.display_name, c.avatar_path
