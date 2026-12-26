@@ -1094,6 +1094,13 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
                         }),
                         child: Text(_t.feedReply),
                       )),
+                      if (c['audio_path'] != null && c['user_id'] == _uid)
+                        IconButton(
+                          tooltip: 'حذف وویس',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => _deleteVoiceComment(c),
+                          icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                        ),
                     ]),
                   ])),
                 ]),
