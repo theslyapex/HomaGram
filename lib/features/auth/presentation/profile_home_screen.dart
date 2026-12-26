@@ -270,39 +270,50 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      IconButton(
-                        tooltip: 'ماه قبل',
-                        onPressed: canGoPrevious ? () {
+                      DropdownButton<int>(
+                        value: month,
+                        underline: const SizedBox.shrink(),
+                        borderRadius: BorderRadius.circular(14),
+                        items: [
+                          for (var m = 1; m <= 12; m++)
+                            DropdownMenuItem(
+                              value: m,
+                              child: Text(monthNames[m - 1]),
+                            ),
+                        ],
+                        onChanged: (value) {
+                          if (value == null) return;
                           setDialogState(() {
-                            if (month == 1) {
-                              year--;
-                              month = 12;
-                            } else {
-                              month--;
-                            }
+                            month = value;
+                            selected = null;
                           });
-                        } : null,
-                        icon: const Icon(Icons.chevron_left_rounded),
+                        },
                       ),
-                      Text(
-                        '${monthNames[month - 1]} ${_persianDigits(year.toString())}',
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      IconButton(
-                        tooltip: 'ماه بعد',
-                        onPressed: canGoNext ? () {
+                      const SizedBox(width: 12),
+                      DropdownButton<int>(
+                        value: year,
+                        underline: const SizedBox.shrink(),
+                        borderRadius: BorderRadius.circular(14),
+                        menuMaxHeight: 320,
+                        items: [
+                          for (var y = todayParts.$1; y >= 1300; y--)
+                            DropdownMenuItem(
+                              value: y,
+                              child: Text(_persianDigits(y.toString())),
+                            ),
+                        ],
+                        onChanged: (value) {
+                          if (value == null) return;
                           setDialogState(() {
-                            if (month == 12) {
-                              year++;
-                              month = 1;
-                            } else {
-                              month++;
+                            year = value;
+                            if (year == todayParts.$1 && month > todayParts.$2) {
+                              month = todayParts.$2;
                             }
+                            selected = null;
                           });
-                        } : null,
-                        icon: const Icon(Icons.chevron_right_rounded),
+                        },
                       ),
                     ],
                   ),
