@@ -259,9 +259,6 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
                 );
               }),
           ];
-          final canGoPrevious = year > 1300 || month > 1;
-          final canGoNext = year < todayParts.$1 ||
-              (year == todayParts.$1 && month < todayParts.$2);
           return AlertDialog(
             title: const Text('انتخاب تاریخ تولد'),
             content: SizedBox(
