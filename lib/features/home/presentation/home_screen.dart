@@ -469,8 +469,8 @@ class _HomeScreenState extends State<HomeScreen> {
                               onTap: _showCreateMenu,
                               customBorder: const CircleBorder(),
                               child: Ink(
-                                width: 48,
-                                height: 48,
+                                width: 38,
+                                height: 38,
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
                                   gradient: const LinearGradient(
@@ -479,11 +479,11 @@ class _HomeScreenState extends State<HomeScreen> {
                                     colors: [Color(0xFF43D6C5), Color(0xFF159F9A)],
                                   boxShadow: [
                                     BoxShadow(color: HomaGramTheme.turquoise.withValues(alpha: .30),
-                                      blurRadius: 13, offset: const Offset(0, 5)),
+                                      blurRadius: 9, offset: const Offset(0, 3)),
                                   ],
                   ),
                                 ),
-                                child: const Icon(Icons.add_rounded, color: Colors.white, size: 31),
+                                child: const Icon(Icons.add_rounded, color: Colors.white, size: 23),
                               ),
                             ),
                           ),
