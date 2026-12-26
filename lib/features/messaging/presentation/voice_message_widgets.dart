@@ -500,7 +500,7 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
             setState(() => _speed = value);
             _player.setSpeed(value);
           },
-          itemBuilder: (_) => [0.75, 1, 1.25, 1.5, 2]
+          itemBuilder: (_) => [0.75, 1.0, 1.25, 1.5, 2.0]
               .map((value) => PopupMenuItem(value: value, child: Text('${value}×'))).toList(),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
