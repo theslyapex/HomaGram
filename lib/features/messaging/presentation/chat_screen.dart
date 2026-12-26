@@ -705,9 +705,14 @@ class _ChatScreenState extends State<ChatScreen> {
                         : const Icon(Icons.send_rounded),
                   ),
                   const SizedBox(width: 6),
-                  VoiceRecorderButton(
-                    enabled: !_sending && _canSendMedia,
-                    onSend: _sendVoice,
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: VoiceRecorderButton(
+                        enabled: !_sending && _canSendMedia,
+                        onSend: _sendVoice,
+                      ),
+                    ),
                   ),
                 ],
               ),
