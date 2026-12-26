@@ -224,6 +224,24 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    if (_sending) {
+      return Container(
+        constraints: const BoxConstraints(minHeight: 52),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(28),
+        ),
+        child: const Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2)),
+            SizedBox(width: 10),
+            Text('در حال ارسال پیام صوتی…', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+          ],
+        ),
+      );
+    }
     if (_recording && _locked) {
       return Container(
         constraints: const BoxConstraints(minHeight: 52),
