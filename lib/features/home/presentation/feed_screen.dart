@@ -977,9 +977,6 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
       await _load();
     } catch (error) {
       debugPrint('HomaGram voice comment failed: $error');
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('ارسال وویس در کامنت انجام نشد.')),
-      );
       rethrow;
     }
   }
