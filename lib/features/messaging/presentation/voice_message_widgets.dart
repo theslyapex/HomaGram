@@ -242,7 +242,9 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
           const Icon(Icons.mic_rounded, color: HomaGramTheme.turquoise, size: 20),
           const SizedBox(width: 8),
           Text(_format(_duration), style: const TextStyle(fontFeatures: [])),
-          const Spacer(),
+          const SizedBox(width: 8),
+          Expanded(child: _LiveWave(amplitude: _amplitude)),
+          const SizedBox(width: 8),
           Text('ضبط قفل شده', style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant)),
           const SizedBox(width: 8),
           IconButton.filled(
