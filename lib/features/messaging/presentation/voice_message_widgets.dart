@@ -85,13 +85,6 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
       });
       widget.onRecordingChanged?.call(true);
       HapticFeedback.mediumImpact();
-      if (!_pointerHeld) {
-        if (_pointerCancelled) {
-          unawaited(_discard());
-        } else {
-          unawaited(_finishAndSend());
-        }
-      }
       _clock = Timer.periodic(const Duration(milliseconds: 100), (_) {
         final start = _startedAt;
         if (mounted && start != null) {
@@ -106,6 +99,13 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
           .listen((value) {
         if (mounted) setState(() => _amplitude = ((value.current + 60) / 60).clamp(0, 1));
       });
+      if (!_pointerHeld) {
+        if (_pointerCancelled) {
+          unawaited(_discard());
+        } else {
+          unawaited(_finishAndSend());
+        }
+      }
     } catch (error) {
       if (mounted) _showMessage('شروع ضبط صدا ناموفق بود. دوباره تلاش کنید.');
     }
@@ -151,8 +151,10 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
     } catch (error) {
       if (mounted) _showMessage('ارسال پیام صوتی انجام نشد. دوباره تلاش کنید.');
     } finally {
-      if (recordedFile != null && await recordedFile.exists()) {
-        try { await recordedFile.delete(); } catch (_) {}
+      if (recordedFile != null) {
+        try {
+          if (await recordedFile.exists()) await recordedFile.delete();
+        } catch (_) {}
       }
       if (mounted) {
         setState(() {
