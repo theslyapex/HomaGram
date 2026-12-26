@@ -44,7 +44,16 @@ create policy "Users can upload their own post voice comments"
 on storage.objects for insert to authenticated
 with check (
   bucket_id = 'post-audio'
-  and (storage.foldername(name))[1] = (select auth.uid())::text
+  and (
+    (storage.foldername(name))[1] = (select auth.uid())::text
+    or exists (
+      select 1
+      from public.post_comments child
+      join public.post_comments parent on parent.id = child.parent_id
+      where child.audio_path = name
+        and parent.user_id = (select auth.uid())
+    )
+  )
 );
 
 drop policy if exists "Users can read voice comments on readable posts" on storage.objects;
