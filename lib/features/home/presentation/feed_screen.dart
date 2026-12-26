@@ -220,10 +220,11 @@ class _FeedScreenState extends State<FeedScreen> {
 }
 
 class PostCard extends StatefulWidget {
-  const PostCard({required this.post, this.nextPost, this.onDeleted});
+  const PostCard({required this.post, this.nextPost, this.onDeleted, this.onSavedChanged});
   final Map<String, dynamic> post;
   final Map<String, dynamic>? nextPost;
   final VoidCallback? onDeleted;
+  final VoidCallback? onSavedChanged;
   @override
   State<PostCard> createState() => _PostCardState();
 }
@@ -271,7 +272,10 @@ class _PostCardState extends State<PostCard> {
       } else {
         await q.insert({'post_id': _postId, 'user_id': _userId});
       }
-      if (mounted) update(!current);
+      if (mounted) {
+        update(!current);
+        if (table == 'saved_posts') widget.onSavedChanged?.call();
+      }
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(_t.feedActionFailed)));
