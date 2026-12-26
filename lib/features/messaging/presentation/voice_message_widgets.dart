@@ -19,11 +19,13 @@ class VoiceRecorderButton extends StatefulWidget {
   const VoiceRecorderButton({
     required this.onSend,
     this.enabled = true,
+    this.onRecordingChanged,
     super.key,
   });
 
   final VoiceSendCallback onSend;
   final bool enabled;
+  final ValueChanged<bool>? onRecordingChanged;
 
   @override
   State<VoiceRecorderButton> createState() => _VoiceRecorderButtonState();
@@ -77,6 +79,7 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
         _recordingPath = path;
         _startedAt = DateTime.now();
       });
+      widget.onRecordingChanged?.call(true);
       HapticFeedback.mediumImpact();
       _clock = Timer.periodic(const Duration(milliseconds: 100), (_) {
         final start = _startedAt;
@@ -140,6 +143,7 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
           _recordingPath = null;
           _pointerOrigin = null;
         });
+        widget.onRecordingChanged?.call(false);
       }
     }
   }
@@ -163,6 +167,7 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
         _recordingPath = null;
         _pointerOrigin = null;
       });
+      widget.onRecordingChanged?.call(false);
       if (_cancelled) HapticFeedback.heavyImpact();
     }
   }
