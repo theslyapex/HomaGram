@@ -442,7 +442,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ],
                 ),
-                child: Row(
+                child: SizedBox(
+                  height: 66,
+                  child: Row(
                   children: [
                     _buildNavItem(
                       index: 0,
@@ -467,21 +469,17 @@ class _HomeScreenState extends State<HomeScreen> {
                               onTap: _showCreateMenu,
                               customBorder: const CircleBorder(),
                               child: Ink(
-                                width: 48,
-                                height: 48,
+                                width: 38,
+                                height: 38,
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
                                   gradient: const LinearGradient(
                                     begin: Alignment.topLeft,
                                     end: Alignment.bottomRight,
                                     colors: [Color(0xFF43D6C5), Color(0xFF159F9A)],
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(color: HomaGramTheme.turquoise.withValues(alpha: .30),
-                                      blurRadius: 13, offset: const Offset(0, 5)),
-                                  ],
+                  ),
                                 ),
-                                child: const Icon(Icons.add_rounded, color: Colors.white, size: 31),
+                                child: const Icon(Icons.add_rounded, color: Colors.white, size: 23),
                               ),
                             ),
                           ),
@@ -502,6 +500,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       onLongPress: _showAccountSwitcher,
                     ),
                   ],
+                  ),
                 ),
               ),
             ),
