@@ -197,6 +197,159 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
     return 'application/octet-stream';
   }
 
+  Future<void> _pickBirthDate() async {
+    final existing = parsePersianDate(_birthDate.text);
+    final initial = existing ?? DateTime.now();
+    final parts = _jalaliParts(initial);
+    var year = parts.$1;
+    var month = parts.$2;
+    DateTime? selected = existing;
+
+    final result = await showDialog<DateTime>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          const monthNames = [
+            'فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور',
+            'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند',
+          ];
+          const weekdays = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
+          final todayParts = _jalaliParts(DateTime.now());
+          final monthLength = _jalaliMonthLength(year, month);
+          final firstDate = _jalaliToGregorianDate(year, month, 1);
+          final offset = (firstDate.weekday + 1) % 7;
+          final cells = <Widget>[
+            for (final day in weekdays)
+              Center(
+                child: Text(day, style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF7A879B),
+                )),
+              ),
+            for (var i = 0; i < offset; i++) const SizedBox.shrink(),
+            for (var day = 1; day <= monthLength; day++)
+              Builder(builder: (context) {
+                final date = _jalaliToGregorianDate(year, month, day);
+                final isFuture = date.isAfter(DateTime.now());
+                final isSelected = selected != null &&
+                    selected!.year == date.year &&
+                    selected!.month == date.month &&
+                    selected!.day == date.day;
+                return Center(
+                  child: SizedBox(
+                    width: 38,
+                    height: 38,
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        backgroundColor: isSelected
+                            ? Theme.of(context).colorScheme.primary
+                            : null,
+                        foregroundColor: isSelected
+                            ? Theme.of(context).colorScheme.onPrimary
+                            : null,
+                        shape: const CircleBorder(),
+                      ),
+                      onPressed: isFuture ? null : () {
+                        setDialogState(() => selected = date);
+                      },
+                      child: Text(_persianDigits(day.toString())),
+                    ),
+                  ),
+                );
+              }),
+          ];
+          final canGoPrevious = year > 1300 || month > 1;
+          final canGoNext = year < todayParts.$1 ||
+              (year == todayParts.$1 && month < todayParts.$2);
+          return AlertDialog(
+            title: const Text('انتخاب تاریخ تولد'),
+            content: SizedBox(
+              width: 320,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      IconButton(
+                        tooltip: 'ماه قبل',
+                        onPressed: canGoPrevious ? () {
+                          setDialogState(() {
+                            if (month == 1) {
+                              year--;
+                              month = 12;
+                            } else {
+                              month--;
+                            }
+                          });
+                        } : null,
+                        icon: const Icon(Icons.chevron_left_rounded),
+                      ),
+                      Text(
+                        '${monthNames[month - 1]} ${_persianDigits(year.toString())}',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      IconButton(
+                        tooltip: 'ماه بعد',
+                        onPressed: canGoNext ? () {
+                          setDialogState(() {
+                            if (month == 12) {
+                              year++;
+                              month = 1;
+                            } else {
+                              month++;
+                            }
+                          });
+                        } : null,
+                        icon: const Icon(Icons.chevron_right_rounded),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  GridView.count(
+                    crossAxisCount: 7,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    mainAxisSpacing: 4,
+                    crossAxisSpacing: 2,
+                    children: cells,
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('انصراف'),
+              ),
+              FilledButton(
+                onPressed: selected == null
+                    ? null
+                    : () => Navigator.pop(dialogContext, selected),
+                child: const Text('تأیید تاریخ'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (result != null && mounted) {
+      setState(() {
+        _birthDate.text = persianDate(result);
+      });
+    }
+  }
+
+  String _persianDigits(String value) {
+    const digits = '۰۱۲۳۴۵۶۷۸۹';
+    return value.replaceAllMapped(
+      RegExp(r'[0-9]'),
+      (match) => digits[int.parse(match.group(0)!)],
+    );
+  }
+
   Future<void> _saveProfile() async {
     final name = _name.text.trim();
     final username = _username.text.trim().toLowerCase();
@@ -367,16 +520,27 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
                                 ),
                               ),
                               const SizedBox(height: 12),
-                              TextField(
-                                controller: _birthDate,
-                                onChanged: (_) => setState(() {}),
-                                keyboardType: TextInputType.datetime,
-                                textDirection: TextDirection.ltr,
-                                decoration: InputDecoration(
-                                  labelText: _t.persianBirthDate,
-                                  hintText: _t.birthDateExample,
-                                  prefixIcon: Icon(Icons.cake_outlined),
-                                  helperText: _t.birthDateOptionalHint,
+                              InkWell(
+                                onTap: _saving ? null : _pickBirthDate,
+                                borderRadius: BorderRadius.circular(12),
+                                child: InputDecorator(
+                                  decoration: InputDecoration(
+                                    labelText: _t.persianBirthDate,
+                                    hintText: _t.birthDateOptionalHint,
+                                    prefixIcon: const Icon(Icons.cake_outlined),
+                                    suffixIcon: const Icon(Icons.calendar_month_rounded),
+                                  ),
+                                  child: Text(
+                                    _birthDate.text.isEmpty
+                                        ? _t.birthDateExample
+                                        : _birthDate.text,
+                                    textDirection: TextDirection.rtl,
+                                    style: TextStyle(
+                                      color: _birthDate.text.isEmpty
+                                          ? Theme.of(context).hintColor
+                                          : Theme.of(context).colorScheme.onSurface,
+                                    ),
+                                  ),
                                 ),
                               ),
                               const SizedBox(height: 8),
@@ -633,6 +797,54 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
           ),
         ),
       );
+}
+
+
+(int, int, int) _jalaliParts(DateTime date) {
+  final value = persianDate(date);
+  const persian = '۰۱۲۳۴۵۶۷۸۹';
+  final normalized = value.replaceAllMapped(
+    RegExp(r'[۰-۹]'),
+    (match) => persian.indexOf(match.group(0)!).toString(),
+  );
+  final parts = normalized.split('/');
+  return (int.parse(parts[0]), int.parse(parts[1]), int.parse(parts[2]));
+}
+
+int _jalaliToJdn(int year, int month, int day) {
+  final epbase = year - (year >= 0 ? 474 : 473);
+  final epyear = 474 + (epbase % 2820);
+  final monthDays = month <= 7
+      ? (month - 1) * 31
+      : (month - 1) * 30 + 6;
+  return day +
+      monthDays +
+      ((epyear * 682 - 110) ~/ 2816) +
+      (epyear - 1) * 365 +
+      (epbase ~/ 2820) * 1029983 +
+      1948320;
+}
+
+DateTime _jalaliToGregorianDate(int year, int month, int day) {
+  final jdn = _jalaliToJdn(year, month, day);
+  var l = jdn + 68569;
+  final n = (4 * l) ~/ 146097;
+  l -= (146097 * n + 3) ~/ 4;
+  final i = (4000 * (l + 1)) ~/ 1461001;
+  l = l - (1461 * i) ~/ 4 + 31;
+  final j = (80 * l) ~/ 2447;
+  final gregorianDay = l - (2447 * j) ~/ 80;
+  final monthPart = j ~/ 11;
+  final gregorianMonth = j + 2 - 12 * monthPart;
+  final gregorianYear = 100 * (n - 49) + i + monthPart;
+  return DateTime(gregorianYear, gregorianMonth, gregorianDay);
+}
+
+int _jalaliMonthLength(int year, int month) {
+  if (month <= 6) return 31;
+  if (month <= 11) return 30;
+  return _jalaliToJdn(year + 1, 1, 1) -
+      _jalaliToJdn(year, 12, 1);
 }
 
 
