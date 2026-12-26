@@ -867,6 +867,7 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
   String? _replyName;
   bool _likeBusy = false;
   bool _voiceRecording = false;
+  final GlobalKey _voiceRecorderKey = GlobalKey();
   String get _uid => AuthService.client.auth.currentUser!.id;
 
   @override
@@ -1112,10 +1113,8 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
                 icon: _sending ? const SizedBox(width: 18,height:18,child:CircularProgressIndicator(strokeWidth:2))
                   : const Icon(Icons.send_rounded, color: HomaGramTheme.turquoise))),
               const SizedBox(width: 5),
-            ],
-            Expanded(child: Align(
-              alignment: Alignment.centerRight,
-              child: VoiceRecorderButton(
+              SizedBox(width: 48, child: VoiceRecorderButton(
+                key: _voiceRecorderKey,
                 enabled: !_sending,
                 onRecordingChanged: (value) {
                   if (mounted && _voiceRecording != value) {
@@ -1123,8 +1122,18 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
                   }
                 },
                 onSend: _sendVoiceComment,
-              ),
-            )),
+              )),
+            ] else
+              Expanded(child: VoiceRecorderButton(
+                key: _voiceRecorderKey,
+                enabled: !_sending,
+                onRecordingChanged: (value) {
+                  if (mounted && _voiceRecording != value) {
+                    setState(() => _voiceRecording = value);
+                  }
+                },
+                onSend: _sendVoiceComment,
+              )),
           ]),
         ]))),
     ]),
