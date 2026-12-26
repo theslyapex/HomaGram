@@ -675,7 +675,23 @@ class MessagingService {
   }
 
   static Future<void> deleteMessage(String messageId) async {
+    final attachments = await _client.from('message_attachments')
+        .select('id,storage_path,uploader_id')
+        .eq('message_id', messageId);
     await _client.rpc('delete_conversation_message', params: {'p_message_id': messageId});
+    final own = attachments.where((row) => row['uploader_id'] == _userId).toList();
+    for (final attachment in own) {
+      final path = attachment['storage_path'] as String?;
+      if (path == null) continue;
+      try {
+        await _client.storage.from('chat-media').remove([path]);
+        await _client.from('message_attachments').delete()
+            .eq('id', attachment['id'] as String)
+            .eq('uploader_id', _userId);
+      } catch (error) {
+        debugPrint('HomaGram attachment cleanup failed after message deletion: $error');
+      }
+    }
   }
 
   static Future<void> toggleMessageStar(String messageId) async {
