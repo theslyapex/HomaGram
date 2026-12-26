@@ -343,11 +343,6 @@ class _ChatScreenState extends State<ChatScreen> {
       await _refresh();
     } catch (error) {
       debugPrint('HomaGram voice message send failed: $error');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('ارسال پیام صوتی انجام نشد. اتصال را بررسی کنید.')),
-        );
-      }
       rethrow;
     } finally {
       if (mounted) setState(() => _sending = false);
