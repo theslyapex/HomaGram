@@ -220,7 +220,7 @@ class _FeedScreenState extends State<FeedScreen> {
 }
 
 class PostCard extends StatefulWidget {
-  const PostCard({required this.post, this.nextPost, this.onDeleted, this.onSavedChanged});
+  const PostCard({super.key, required this.post, this.nextPost, this.onDeleted, this.onSavedChanged});
   final Map<String, dynamic> post;
   final Map<String, dynamic>? nextPost;
   final VoidCallback? onDeleted;
