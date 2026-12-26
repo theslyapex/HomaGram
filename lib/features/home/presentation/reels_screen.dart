@@ -921,6 +921,7 @@ class _ReelCardState extends State<_ReelCard> with WidgetsBindingObserver {
                   _action(
                     Icons.visibility_rounded,
                     _views.toString(),
+                    onTap: () {},
                   ),
                   const SizedBox(height: 17),
                   _action(
