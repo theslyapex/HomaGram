@@ -6,29 +6,19 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class PushNotificationService {
   PushNotificationService._();
 
-  static StreamSubscription<String>? _registeredSubscription;
-  static StreamSubscription<String>? _unregisteredSubscription;
+  static StreamSubscription<String>? _tokenRefreshSubscription;
   static SupabaseClient? _client;
   static String? _registeredUserId;
-  static String? _registeredFid;
-  static Completer<String>? _registrationCompleter;
+  static String? _registeredToken;
   static bool _initialized = false;
 
   static Future<void> initialize() async {
     if (_initialized) return;
-    final messaging = FirebaseMessaging.instance;
-    await messaging.setAutoInitEnabled(true);
-    _registeredSubscription = messaging.onRegistered.listen((fid) {
-      _registeredFid = fid;
-      final completer = _registrationCompleter;
-      if (completer != null && !completer.isCompleted) {
-        completer.complete(fid);
-      }
-      _saveFid(fid).catchError((_) {});
-    });
-    _unregisteredSubscription = messaging.onUnregistered.listen((fid) {
-      if (_registeredFid == fid) _registeredFid = null;
-      _removeFid(fid).catchError((_) {});
+    await FirebaseMessaging.instance.setAutoInitEnabled(true);
+    _tokenRefreshSubscription =
+        FirebaseMessaging.instance.onTokenRefresh.listen((token) {
+      _registeredToken = token;
+      _saveToken(token).catchError((_) {});
     });
     _initialized = true;
   }
@@ -37,7 +27,6 @@ class PushNotificationService {
     final user = client.auth.currentUser;
     if (user == null) return;
     if (!_initialized) await initialize();
-    if (_registeredUserId == user.id && _registeredFid != null) return;
 
     _client = client;
     _registeredUserId = user.id;
@@ -50,74 +39,46 @@ class PushNotificationService {
     );
     if (settings.authorizationStatus == AuthorizationStatus.denied) return;
 
-    if (_registeredFid != null) {
-      await _saveFid(_registeredFid!);
-      return;
-    }
-
-    final completer = Completer<String>();
-    _registrationCompleter = completer;
-    try {
-      await FirebaseMessaging.instance.register();
-      final fid = await completer.future.timeout(const Duration(seconds: 30));
-      await _saveFid(fid);
-    } finally {
-      if (identical(_registrationCompleter, completer)) {
-        _registrationCompleter = null;
-      }
-    }
+    // FCM HTTP v1 requires the registration token, not a Firebase Installation ID.
+    final token = await FirebaseMessaging.instance.getToken();
+    if (token == null || token.isEmpty) return;
+    _registeredToken = token;
+    await _saveToken(token);
   }
 
-  static Future<void> _saveFid(String fid) async {
+  static Future<void> _saveToken(String token) async {
     final client = _client;
     final userId = _registeredUserId;
-    if (client == null || userId == null || fid.isEmpty) return;
+    if (client == null || userId == null || token.isEmpty) return;
     await client.from('user_push_tokens').upsert({
-      'fid': fid,
+      'token': token,
       'user_id': userId,
       'platform': 'android',
       'updated_at': DateTime.now().toUtc().toIso8601String(),
-    }, onConflict: 'fid');
-  }
-
-  static Future<void> _removeFid(String fid) async {
-    final client = _client;
-    final userId = _registeredUserId;
-    if (client == null || userId == null || fid.isEmpty) return;
-    await client.from('user_push_tokens')
-        .delete()
-        .eq('user_id', userId)
-        .eq('fid', fid);
+    }, onConflict: 'token');
   }
 
   static Future<void> unregisterCurrentDevice(SupabaseClient client) async {
     final userId = client.auth.currentUser?.id;
     if (userId == null) return;
-    final fid = _registeredFid;
-    if (fid != null) {
+    final token = _registeredToken;
+    if (token != null) {
       await client.from('user_push_tokens')
           .delete()
           .eq('user_id', userId)
-          .eq('fid', fid);
+          .eq('token', token);
     }
-    try {
-      if (fid != null) await FirebaseMessaging.instance.unregister();
-    } finally {
-      if (_registeredUserId == userId) {
-        _registeredFid = null;
-        _registeredUserId = null;
-        _client = null;
-      }
+    if (_registeredUserId == userId) {
+      _registeredToken = null;
+      _registeredUserId = null;
+      _client = null;
     }
   }
 
   static Future<void> dispose() async {
-    await _registeredSubscription?.cancel();
-    await _unregisteredSubscription?.cancel();
-    _registeredSubscription = null;
-    _unregisteredSubscription = null;
-    _registrationCompleter = null;
-    _registeredFid = null;
+    await _tokenRefreshSubscription?.cancel();
+    _tokenRefreshSubscription = null;
+    _registeredToken = null;
     _registeredUserId = null;
     _client = null;
     _initialized = false;

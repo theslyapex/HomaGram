@@ -123,7 +123,7 @@ Deno.serve(async (req: Request) => {
 
     const { data: installations, error: installationsError } = await admin
       .from("user_push_tokens")
-      .select("fid")
+      .select("token")
       .eq("user_id", row.recipient_id);
     if (installationsError) throw installationsError;
     if (!installations?.length) {
@@ -141,8 +141,8 @@ Deno.serve(async (req: Request) => {
     const failures: string[] = [];
 
     for (const installation of installations) {
-      const fid = String(installation.fid ?? "");
-      if (!fid) continue;
+      const token = String(installation.token ?? "");
+      if (!token) continue;
       const response = await fetch(
         `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(serviceAccount.project_id)}/messages:send`,
         {
@@ -153,7 +153,7 @@ Deno.serve(async (req: Request) => {
           },
           body: JSON.stringify({
             message: {
-              fid,
+              token,
               notification: { title, body },
               data: {
                 notification_id: String(row.id),
@@ -172,7 +172,7 @@ Deno.serve(async (req: Request) => {
         const errorText = await response.text();
         failures.push(`${response.status}:${errorText.slice(0, 180)}`);
         if (response.status === 404 || errorText.includes("UNREGISTERED")) {
-          await admin.from("user_push_tokens").delete().eq("fid", fid);
+          await admin.from("user_push_tokens").delete().eq("token", token);
         }
       }
     }
