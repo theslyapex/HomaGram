@@ -987,8 +987,14 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
     final id = comment['id'] as String;
     final path = comment['audio_path'] as String?;
     try {
-      if (path != null) {
-        await AuthService.client.storage.from('post-audio').remove([path]);
+      final childRows = await AuthService.client.from('post_comments')
+          .select('audio_path').eq('parent_id', id);
+      final paths = <String>[
+        if (path != null) path,
+        ...childRows.map((row) => row['audio_path'] as String?).whereType<String>(),
+      ];
+      if (paths.isNotEmpty) {
+        await AuthService.client.storage.from('post-audio').remove(paths);
       }
       await AuthService.client.from('post_comments').delete()
           .eq('id', id).eq('user_id', _uid);
