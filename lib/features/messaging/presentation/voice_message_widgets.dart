@@ -97,7 +97,7 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
       _amplitudeSubscription = _recorder
           .onAmplitudeChanged(const Duration(milliseconds: 90))
           .listen((value) {
-        if (mounted) setState(() => _amplitude = ((value.current + 60) / 60).clamp(0, 1));
+        if (mounted) setState(() => _amplitude = ((value.current + 60) / 60).clamp(0, 1).toDouble());
       });
       if (!_pointerHeld) {
         if (_pointerCancelled) {
@@ -322,7 +322,7 @@ class _LiveWave extends StatelessWidget {
         final height = 5 + (amplitude * 23 * (0.25 + phase * .75));
         return Container(
           width: 3,
-          height: height.clamp(4, 30),
+          height: height.clamp(4, 30).toDouble(),
           decoration: BoxDecoration(
             color: HomaGramTheme.turquoise.withValues(alpha: .55 + phase * .4),
             borderRadius: BorderRadius.circular(4),
