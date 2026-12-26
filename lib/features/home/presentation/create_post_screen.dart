@@ -63,8 +63,8 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
   }
 
   Future<XFile?> _cropImage(XFile file, {double? aspectRatio}) async {
-    final ratioX = aspectRatio == null ? null : (aspectRatio * 1000).round().clamp(1, 10000).toInt();
-    final ratioY = aspectRatio == null ? null : 1000;
+    final ratioX = aspectRatio == null ? null : (aspectRatio * 1000).round().clamp(1, 10000).toDouble();
+    final ratioY = aspectRatio == null ? null : 1000.0;
     final cropped = await ImageCropper().cropImage(
       sourcePath: file.path, maxWidth: 1920, maxHeight: 1920,
       aspectRatio: aspectRatio == null
