@@ -969,6 +969,9 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
           ),
         );
       } catch (_) {
+        try {
+          await AuthService.client.storage.from('post-audio').remove([path]);
+        } catch (_) {}
         await AuthService.client.from('post_comments').delete()
             .eq('id', inserted['id'] as String).eq('user_id', _uid);
         rethrow;
