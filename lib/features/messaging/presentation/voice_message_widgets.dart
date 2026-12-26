@@ -40,7 +40,6 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
   bool _pointerHeld = false;
   bool _pointerCancelled = false;
   Duration _duration = Duration.zero;
-  double _amplitude = 0;
   List<double> _amplitudeHistory = List<double>.filled(24, .08);
   bool _recording = false;
   bool _locked = false;
@@ -80,7 +79,6 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
         _locked = false;
         _cancelled = false;
         _duration = Duration.zero;
-        _amplitude = 0;
         _amplitudeHistory = List<double>.filled(24, .08);
         _recordingPath = path;
         _startedAt = DateTime.now();
@@ -102,7 +100,6 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
         if (mounted) {
           final sample = ((value.current + 60) / 60).clamp(0, 1).toDouble();
           setState(() {
-            _amplitude = sample;
             _amplitudeHistory = [..._amplitudeHistory.skip(1), sample];
           });
         }
@@ -310,7 +307,7 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
           const SizedBox(width: 8),
           Text(_format(_duration), style: const TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(width: 12),
-          Expanded(child: _LiveWave(amplitude: _amplitude)),
+          Expanded(child: _LiveWave(samples: _amplitudeHistory)),
           const SizedBox(width: 8),
           const Icon(Icons.swipe_up_rounded, size: 17),
           const SizedBox(width: 4),
