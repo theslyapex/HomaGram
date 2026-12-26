@@ -10,6 +10,8 @@ import '../../auth/presentation/add_account_screen.dart';
 import '../../admin/data/admin_service.dart';
 import '../../admin/presentation/admin_dashboard_screen.dart';
 import 'feed_screen.dart';
+import 'create_post_screen.dart';
+import 'stories_screen.dart';
 import 'explore_screen.dart';
 import 'public_profile_screen.dart';
 import '../../messaging/presentation/messaging_screen.dart';
@@ -260,6 +262,73 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _showCreateMenu() async {
+    final choice = await showModalBottomSheet<int>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        final colors = Theme.of(sheetContext).colorScheme;
+        return Container(
+          margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(30),
+            border: Border.all(color: colors.outlineVariant.withValues(alpha: .5)),
+            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .16), blurRadius: 28, offset: const Offset(0, -5))],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(width: 42, height: 4, decoration: BoxDecoration(
+                color: colors.outlineVariant, borderRadius: BorderRadius.circular(8))),
+              const SizedBox(height: 18),
+              Row(children: [
+                Container(width: 42, height: 42, decoration: BoxDecoration(
+                  color: HomaGramTheme.turquoise.withValues(alpha: .13), borderRadius: BorderRadius.circular(14)),
+                  child: const Icon(Icons.add_rounded, color: HomaGramTheme.turquoise, size: 27)),
+                const SizedBox(width: 12),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('خلق کن و به اشتراک بگذار', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+                  Text('چه چیزی می‌خواهی منتشر کنی؟', style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant)),
+                ])),
+              ]),
+              const SizedBox(height: 18),
+              Row(children: [
+                Expanded(child: _CreateActionCard(
+                  icon: Icons.auto_awesome_rounded,
+                  title: 'استوری',
+                  subtitle: 'لحظه‌هایت را به اشتراک بگذار',
+                  color: HomaGramTheme.turquoise,
+                  onTap: () => Navigator.pop(sheetContext, 0),
+                )),
+                const SizedBox(width: 12),
+                Expanded(child: _CreateActionCard(
+                  icon: Icons.collections_rounded,
+                  title: 'پست، ریلز و متن',
+                  subtitle: 'محتوای تازه منتشر کن',
+                  color: const Color(0xFF8B78E6),
+                  onTap: () => Navigator.pop(sheetContext, 1),
+                )),
+              ]),
+            ],
+          ),
+        );
+      },
+    );
+    if (!mounted || choice == null) return;
+    final created = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => choice == 0 ? const CreateStoryScreen() : const CreatePostScreen(),
+      ),
+    );
+    if (created == true && mounted) {
+      setState(() => _tab = 0);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final pages = [
@@ -386,6 +455,38 @@ class _HomeScreenState extends State<HomeScreen> {
                       icon: Icons.search_rounded,
                       selectedIcon: Icons.explore_rounded,
                     ),
+                    Expanded(
+                      child: Semantics(
+                        button: true,
+                        label: 'ایجاد محتوا',
+                        child: Center(
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              onTap: _showCreateMenu,
+                              customBorder: const CircleBorder(),
+                              child: Ink(
+                                width: 48,
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: const LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [Color(0xFF43D6C5), Color(0xFF159F9A)],
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(color: HomaGramTheme.turquoise.withValues(alpha: .30),
+                                      blurRadius: 13, offset: const Offset(0, 5)),
+                                  ],
+                                ),
+                                child: const Icon(Icons.add_rounded, color: Colors.white, size: 31),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                     _buildNavItem(
                       index: 2,
                       label: _t.homeMessages,
@@ -406,6 +507,49 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ),
+      ),
+    );
+  }
+}
+
+class _CreateActionCard extends StatelessWidget {
+  const _CreateActionCard({
+    required this.icon, required this.title, required this.subtitle,
+    required this.color, required this.onTap,
+  });
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: color.withValues(alpha: .09),
+      borderRadius: BorderRadius.circular(22),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(22),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 142),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: color.withValues(alpha: .24)),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(width: 43, height: 43,
+              decoration: BoxDecoration(color: color.withValues(alpha: .16), borderRadius: BorderRadius.circular(15)),
+              child: Icon(icon, color: color, size: 24)),
+            const Spacer(),
+            Text(title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
+            const SizedBox(height: 5),
+            Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 10, height: 1.5, color: colors.onSurfaceVariant)),
+          ]),
+        ),
       ),
     );
   }
