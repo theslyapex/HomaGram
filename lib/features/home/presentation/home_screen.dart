@@ -477,7 +477,6 @@ class _HomeScreenState extends State<HomeScreen> {
                                     begin: Alignment.topLeft,
                                     end: Alignment.bottomRight,
                                     colors: [Color(0xFF43D6C5), Color(0xFF159F9A)],
-                                  ),
                                   boxShadow: [
                                     BoxShadow(color: HomaGramTheme.turquoise.withValues(alpha: .30),
                                       blurRadius: 13, offset: const Offset(0, 5)),
@@ -505,6 +504,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       onLongPress: _showAccountSwitcher,
                     ),
                   ],
+                  ),
                 ),
               ),
             ),
