@@ -171,6 +171,14 @@ class _FeedScreenState extends State<FeedScreen> {
             .then<void>((url) { post['author_avatar_url'] = url; })
             .catchError((_) {}));
       }
+      for (final tagged in taggedProfiles) {
+        final taggedAvatar = tagged['avatar_path'] as String?;
+        if (taggedAvatar == null || taggedAvatar.isEmpty) continue;
+        futures.add(client.storage.from('avatars')
+            .createSignedUrl(taggedAvatar, 900)
+            .then<void>((url) { tagged['avatar_url'] = url; })
+            .catchError((_) {}));
+      }
       if (mediaPath != null && mediaPath.isNotEmpty) {
         futures.add(client.storage.from('post-media')
             .createSignedUrl(mediaPath, 3600)
@@ -785,6 +793,49 @@ class _PostCardState extends State<PostCard> {
     if (choice == 'report') await _reportPost();
   }
 
+  Widget _taggedProfilesWidget(List<dynamic> rawProfiles) {
+    final profiles = rawProfiles.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+    if (profiles.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: profiles.map((profile) {
+          final avatar = profile['avatar_url'] as String?;
+          final id = profile['id'] as String;
+          final username = profile['username'] as String? ?? '';
+          final displayName = profile['display_name'] as String? ?? username;
+          return InkWell(
+            borderRadius: BorderRadius.circular(28),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => PublicProfileScreen(userId: id))),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(6, 5, 11, 5),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: .55),
+                borderRadius: BorderRadius.circular(28),
+                border: Border.all(color: HomaGramTheme.turquoise.withValues(alpha: .22)),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                CircleAvatar(radius: 16,
+                  backgroundImage: avatar == null ? null : NetworkImage(avatar),
+                  child: avatar == null ? const Icon(Icons.person_outline_rounded, size: 16) : null),
+                const SizedBox(width: 7),
+                Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Text(displayName, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900)),
+                  Text('@' + username, textDirection: TextDirection.ltr,
+                    style: const TextStyle(fontSize: 9, color: Color(0xFF8490A4))),
+                ]),
+              ]),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final post = widget.post;
@@ -831,6 +882,7 @@ class _PostCardState extends State<PostCard> {
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 if (caption.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
                   child: Text(caption, style: const TextStyle(height: 1.85, fontSize: 13))),
+                _taggedProfilesWidget(post['mentioned_profiles'] as List? ?? const []),
                 if (mediaUrl != null) mediaType == 'video' ? _FeedVideo(
                   url: mediaUrl,
                   coverUrl: post['cover_url'] as String?,
