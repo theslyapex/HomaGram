@@ -103,14 +103,82 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
 
   Widget _selectedMentionPreview() {
     if (_selectedMentions.isEmpty) return const SizedBox.shrink();
-    return Padding(padding: const EdgeInsets.only(top: 10), child: Wrap(spacing: 8, runSpacing: 8,
-      children: _selectedMentions.entries.map((entry) {
-        final user = entry.value; final avatar = user['avatar_url'] as String?;
-        return Chip(avatar: CircleAvatar(backgroundImage: avatar == null ? null : NetworkImage(avatar),
-          child: avatar == null ? const Icon(Icons.person, size: 16) : null),
-          label: Text((user['display_name'] ?? user['username']).toString() + ' · @' + user['username'].toString()),
-          onDeleted: () => setState(() => _selectedMentions.remove(entry.key)));
-      }).toList()));
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            const Icon(Icons.people_alt_outlined, size: 16, color: HomaGramTheme.turquoise),
+            const SizedBox(width: 7),
+            Text('پیش‌نمایش افراد منشن‌شده',
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
+                color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .72))),
+          ]),
+          const SizedBox(height: 9),
+          Wrap(
+            spacing: 9,
+            runSpacing: 9,
+            children: _selectedMentions.entries.map((entry) {
+              final user = entry.value;
+              final avatar = user['avatar_url'] as String?;
+              final username = (user['username'] ?? '').toString();
+              final displayName = (user['display_name'] ?? username).toString();
+              return Container(
+                width: 250,
+                padding: const EdgeInsets.all(11),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: .72),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: HomaGramTheme.turquoise.withValues(alpha: .48)),
+                  boxShadow: [
+                    BoxShadow(color: HomaGramTheme.navy.withValues(alpha: .07),
+                      blurRadius: 12, offset: const Offset(0, 4)),
+                  ],
+                ),
+                child: Row(children: [
+                  Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(colors: [HomaGramTheme.turquoise, HomaGramTheme.royalPurple]),
+                    ),
+                    child: CircleAvatar(
+                      radius: 22,
+                      backgroundColor: Theme.of(context).colorScheme.surface,
+                      backgroundImage: avatar == null ? null : NetworkImage(avatar),
+                      child: avatar == null ? const Icon(Icons.person_outline_rounded, size: 21) : null,
+                    ),
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(displayName, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
+                      const SizedBox(height: 3),
+                      Text('@$username', textDirection: TextDirection.ltr,
+                        maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 10,
+                          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .62))),
+                    ],
+                  )),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+                    padding: EdgeInsets.zero,
+                    tooltip: 'حذف منشن',
+                    onPressed: () => setState(() => _selectedMentions.remove(entry.key)),
+                    icon: const Icon(Icons.close_rounded, size: 17),
+                  ),
+                ]),
+              );
+            }).toList(),
+          ),
+        ],
+      ),
+    );
   }
 
   void _notice(String text, {bool error = false}) {
