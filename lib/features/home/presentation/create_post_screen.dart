@@ -50,7 +50,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
       setState(() => _mentionSuggestions = []);
       return;
     }
-    final match = RegExp(r'(?:^|\s)@([a-zA-Z0-9_]{1,24})
+    final match = RegExp(r'(?:^|\\s)@([a-zA-Z0-9_]{1,24})
 
   void _notice(String text, {bool error = false}) {
     if (!mounted) return;
@@ -549,32 +549,42 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
     );
   }
 }
-).firstMatch(value.substring(0, caret));
+)
+        .firstMatch(value.substring(0, caret));
     if (match == null) {
-      if (_mentionSuggestions.isNotEmpty || _mentionQuery.isNotEmpty) {
-        setState(() { _mentionSuggestions = []; _mentionQuery = ''; });
+      if (_mentionSuggestions.isNotEmpty) {
+        setState(() => _mentionSuggestions = []);
       }
+      _mentionQuery = '';
       return;
     }
     final query = match.group(1)!;
     _mentionStart = caret - query.length - 1;
     _mentionQuery = query;
-    _mentionTimer = Timer(const Duration(milliseconds: 250), () async {
+    _mentionTimer = Timer(const Duration(milliseconds: 300), () async {
       try {
         final client = AuthService.client;
         final currentId = client.auth.currentUser?.id;
-        final rows = await client.from('profiles').select('id,username,display_name,avatar_path')
-            .ilike('username', '$query%').neq('id', currentId ?? '').order('username').limit(7);
+        final rows = await client.from('profiles')
+            .select('id,username,display_name,avatar_path')
+            .ilike('username', '$query%')
+            .neq('id', currentId ?? '')
+            .order('username')
+            .limit(7);
         final users = List<Map<String, dynamic>>.from(rows);
         await Future.wait(users.map((user) async {
           final avatar = user['avatar_path'] as String?;
           if (avatar == null || avatar.isEmpty) return;
-          try { user['avatar_url'] = await client.storage.from('avatars').createSignedUrl(avatar, 900); } catch (_) {}
+          try {
+            user['avatar_url'] = await client.storage.from('avatars').createSignedUrl(avatar, 900);
+          } catch (_) {}
         }));
         if (!mounted || _mentionQuery != query) return;
         setState(() => _mentionSuggestions = users);
       } catch (_) {
-        if (mounted && _mentionQuery == query) setState(() => _mentionSuggestions = []);
+        if (mounted && _mentionQuery == query) {
+          setState(() => _mentionSuggestions = []);
+        }
       }
     });
   }
@@ -584,9 +594,11 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
     if (caret < 0) return;
     final start = _mentionStart.clamp(0, caret).toInt();
     final username = user['username'] as String;
-    final nextText = _caption.text.replaceRange(start, caret, '@' + username + ' ');
-    _caption.value = TextEditingValue(text: nextText,
-      selection: TextSelection.collapsed(offset: start + username.length + 2));
+    final text = _caption.text.replaceRange(start, caret, '@$username ');
+    _caption.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: start + username.length + 2),
+    );
     setState(() {
       _selectedMentions[user['id'] as String] = user;
       _mentionSuggestions = [];
@@ -596,61 +608,50 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
 
   Widget _mentionSuggestionsPanel() {
     if (_mentionSuggestions.isEmpty) return const SizedBox.shrink();
-    return Card(margin: const EdgeInsets.only(top: 6), clipBehavior: Clip.antiAlias,
-      child: Column(mainAxisSize: MainAxisSize.min, children: _mentionSuggestions.map((user) => ListTile(
-        dense: true,
-        leading: CircleAvatar(radius: 19,
-          backgroundImage: user['avatar_url'] == null ? null : NetworkImage(user['avatar_url'] as String),
-          child: user['avatar_url'] == null ? const Icon(Icons.person_outline_rounded, size: 19) : null),
-        title: Text(user['display_name'] as String? ?? user['username'] as String,
-          maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text('@' + (user['username'] as String), textDirection: TextDirection.ltr,
-          style: const TextStyle(fontSize: 11)),
-        trailing: const Icon(Icons.add_circle_outline_rounded),
-        onTap: () => _insertMention(user),
-      )).toList()));
+    return Card(
+      margin: const EdgeInsets.only(top: 6),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: _mentionSuggestions.map((user) => ListTile(
+          dense: true,
+          leading: CircleAvatar(
+            radius: 19,
+            backgroundImage: user['avatar_url'] == null
+                ? null : NetworkImage(user['avatar_url'] as String),
+            child: user['avatar_url'] == null
+                ? const Icon(Icons.person_outline_rounded, size: 19) : null,
+          ),
+          title: Text(user['display_name'] as String? ?? user['username'] as String),
+          subtitle: Text('@${user['username']}', textDirection: TextDirection.ltr),
+          onTap: () => _insertMention(user),
+        )).toList(),
+      ),
+    );
   }
 
   Widget _selectedMentionPreview() {
     if (_selectedMentions.isEmpty) return const SizedBox.shrink();
-    return Container(margin: const EdgeInsets.only(top: 10), padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: .55),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: HomaGramTheme.turquoise.withValues(alpha: .25))),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          const Icon(Icons.alternate_email_rounded, size: 17), const SizedBox(width: 7),
-          const Expanded(child: Text('افراد تگ‌شده', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12))),
-          Text(_selectedMentions.length.toString() + ' نفر',
-            style: const TextStyle(fontSize: 10, color: Color(0xFF8490A4))),
-        ]),
-        const SizedBox(height: 10),
-        Wrap(spacing: 8, runSpacing: 8, children: _selectedMentions.entries.map((entry) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: _selectedMentions.entries.map((entry) {
           final user = entry.value;
-          return Container(padding: const EdgeInsets.fromLTRB(7, 6, 9, 6),
-            decoration: BoxDecoration(color: Theme.of(context).cardColor,
-              borderRadius: BorderRadius.circular(30),
-              border: Border.all(color: Theme.of(context).dividerColor.withValues(alpha: .2))),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              CircleAvatar(radius: 15,
-                backgroundImage: user['avatar_url'] == null ? null : NetworkImage(user['avatar_url'] as String),
-                child: user['avatar_url'] == null ? const Icon(Icons.person_outline_rounded, size: 15) : null),
-              const SizedBox(width: 7),
-              Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(user['display_name'] as String? ?? user['username'] as String,
-                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
-                Text('@' + (user['username'] as String), textDirection: TextDirection.ltr,
-                  style: const TextStyle(fontSize: 9, color: Color(0xFF8490A4))),
-              ]),
-              const SizedBox(width: 5),
-              GestureDetector(onTap: () => setState(() => _selectedMentions.remove(entry.key)),
-                child: const Icon(Icons.close_rounded, size: 15)),
-            ]));
-        }).toList()),
-      ]));
+          final avatar = user['avatar_url'] as String?;
+          return Chip(
+            avatar: CircleAvatar(
+              backgroundImage: avatar == null ? null : NetworkImage(avatar),
+              child: avatar == null ? const Icon(Icons.person, size: 16) : null,
+            ),
+            label: Text('${user['display_name'] ?? user['username']} · @${user['username']}'),
+            onDeleted: () => setState(() => _selectedMentions.remove(entry.key)),
+          );
+        }).toList(),
+      ),
+    );
   }
-
 
   void _notice(String text, {bool error = false}) {
     if (!mounted) return;
