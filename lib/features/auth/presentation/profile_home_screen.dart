@@ -26,6 +26,10 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
   final _username = TextEditingController();
   final _bio = TextEditingController();
   final _birthDate = TextEditingController();
+  static const _socialKeys = ['instagram', 'whatsapp', 'telegram', 'youtube', 'discord', 'stream'];
+  final Map<String, TextEditingController> _socialControllers = {
+    for (final key in _socialKeys) key: TextEditingController(),
+  };
   final _picker = ImagePicker();
 
   bool _loading = true;
@@ -53,6 +57,7 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
     _username.dispose();
     _bio.dispose();
     _birthDate.dispose();
+    for (final controller in _socialControllers.values) { controller.dispose(); }
     super.dispose();
   }
 
@@ -66,7 +71,7 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
       final rows = await Future.wait([
         AuthService.client
             .from('profiles')
-            .select('username,display_name,bio,avatar_path,profile_completed_at')
+            .select('username,display_name,bio,avatar_path,profile_completed_at,social_links')
             .eq('id', id)
             .single(),
         AuthService.client
@@ -85,6 +90,8 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
       _username.text = (profile['username'] ?? '') as String;
       _name.text = (profile['display_name'] ?? '') as String;
       _bio.text = (profile['bio'] ?? '') as String;
+      final socialLinks = Map<String, dynamic>.from(profile['social_links'] as Map? ?? {});
+      for (final key in _socialKeys) { _socialControllers[key]!.text = socialLinks[key] as String? ?? ''; }
       _avatarPath = profile['avatar_path'] as String?;
       _onboarding = profile['profile_completed_at'] == null;
       _private = settings['is_private'] as bool? ?? false;
@@ -358,6 +365,49 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
     );
   }
 
+  String? _normalizeSocialUrl(String key, String raw) {
+    final value = raw.trim();
+    if (value.isEmpty) return null;
+    final candidate = value.startsWith('http://') || value.startsWith('https://') ? value : 'https://$value';
+    final uri = Uri.tryParse(candidate);
+    if (uri == null || uri.host.isEmpty || uri.scheme != 'https' || uri.userInfo.isNotEmpty) return null;
+    const hosts = {
+      'instagram': ['instagram.com', 'www.instagram.com'],
+      'whatsapp': ['wa.me', 'api.whatsapp.com', 'www.whatsapp.com'],
+      'telegram': ['t.me', 'telegram.me', 'www.telegram.me'],
+      'youtube': ['youtube.com', 'www.youtube.com', 'youtu.be', 'm.youtube.com'],
+      'discord': ['discord.gg', 'discord.com', 'www.discord.com'],
+      'stream': ['twitch.tv', 'www.twitch.tv', 'kick.com', 'www.kick.com', 'aparat.com', 'www.aparat.com'],
+    };
+    if (!(hosts[key] ?? const <String>[]).contains(uri.host.toLowerCase())) return null;
+    return uri.toString();
+  }
+
+  Widget _socialLinksEditor() {
+    const labels = {'instagram':'اینستاگرام','whatsapp':'واتساپ','telegram':'تلگرام','youtube':'یوتیوب','discord':'دیسکورد','stream':'استریم'};
+    const hints = {'instagram':'https://instagram.com/username','whatsapp':'https://wa.me/989xxxxxxxxx','telegram':'https://t.me/username','youtube':'https://youtube.com/@channel','discord':'https://discord.gg/invite','stream':'لینک کانال Twitch، Kick یا آپارات'};
+    const icons = {'instagram':'https://img.icons8.com/color/96/instagram-new--v1.png','whatsapp':'https://img.icons8.com/color/96/whatsapp--v1.png','telegram':'https://img.icons8.com/color/96/telegram-app--v1.png','youtube':'https://img.icons8.com/color/96/youtube-play.png','discord':'https://img.icons8.com/color/96/discord-logo.png','stream':'https://img.icons8.com/color/96/twitch.png'};
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const SizedBox(height: 18),
+      const Text('شبکه‌های اجتماعی و راه‌های ارتباطی', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 6),
+      Text('لینک‌هایی که ثبت می‌کنی در پروفایل عمومی‌ات نمایش داده می‌شوند.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12)),
+      const SizedBox(height: 12),
+      for (final key in _socialKeys) Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: TextField(
+          controller: _socialControllers[key], enabled: !_saving,
+          keyboardType: TextInputType.url, textDirection: TextDirection.ltr,
+          decoration: InputDecoration(
+            labelText: labels[key], hintText: hints[key],
+            prefixIcon: Padding(padding: const EdgeInsets.all(11), child: Image.network(icons[key]!, width: 25, height: 25, errorBuilder: (_, __, ___) => const Icon(Icons.link_rounded))),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(15)),
+          ),
+        ),
+      ),
+    ]);
+  }
+
   Future<void> _saveProfile() async {
     final name = _name.text.trim();
     final username = _username.text.trim().toLowerCase();
@@ -383,6 +433,7 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
         'username': username,
         'display_name': name,
         'bio': bio,
+        'social_links': { for (final key in _socialKeys) if (_socialControllers[key]!.text.trim().isNotEmpty) key: _normalizeSocialUrl(key, _socialControllers[key]!.text.trim()) },
       };
       if (_onboarding) {
         updates['profile_completed_at'] = DateTime.now().toUtc().toIso8601String();
@@ -573,6 +624,7 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
                                   alignLabelWithHint: true,
                                 ),
                               ),
+                              _socialLinksEditor(),
                               const SizedBox(height: 12),
                               OutlinedButton.icon(
                                 onPressed: _saving ? null : () => Navigator.of(context).push(
