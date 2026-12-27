@@ -36,7 +36,7 @@ create or replace function private.sync_post_mentions()
 returns trigger
 language plpgsql
 security definer
-set search_path = public, private, pg_temp
+set search_path = ''
 as $$
 declare
   v_match text[];
