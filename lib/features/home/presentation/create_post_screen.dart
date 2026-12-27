@@ -1,4 +1,5 @@
 import 'package:homagram/app/presentation/homagram_branding.dart';
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -32,10 +33,85 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
   double? _videoAspectRatio;
   bool _posting = false, _editing = false;
   double _uploadProgress = 0;
+  Timer? _mentionTimer;
+  List<Map<String, dynamic>> _mentionSuggestions = [];
+  final Map<String, Map<String, dynamic>> _selectedMentions = {};
+  int _mentionStart = 0;
+  String _mentionQuery = '';
   bool get _isReel => _mediaType == 'video';
 
   @override
-  void dispose() { _caption.dispose(); super.dispose(); }
+  void dispose() { _mentionTimer?.cancel(); _caption.dispose(); super.dispose(); }
+
+  void _searchMentions(String value) {
+    _mentionTimer?.cancel();
+    final caret = _caption.selection.baseOffset;
+    if (caret < 0 || caret > value.length) { setState(() => _mentionSuggestions = []); return; }
+    final prefix = value.substring(0, caret);
+    final at = prefix.lastIndexOf('@');
+    if (at < 0 || (at > 0 && !prefix[at - 1].trim().isEmpty)) {
+      if (_mentionSuggestions.isNotEmpty) setState(() => _mentionSuggestions = []);
+      _mentionQuery = ''; return;
+    }
+    final query = prefix.substring(at + 1);
+    if (query.length > 24 || query.contains(' ') || query.contains('\n')) {
+      setState(() => _mentionSuggestions = []); return;
+    }
+    _mentionStart = at;
+    _mentionQuery = query;
+    if (query.isEmpty) { setState(() => _mentionSuggestions = []); return; }
+    _mentionTimer = Timer(const Duration(milliseconds: 300), () async {
+      try {
+        final client = AuthService.client;
+        final currentId = client.auth.currentUser?.id;
+        final rows = await client.from('profiles').select('id,username,display_name,avatar_path')
+          .ilike('username', query + '%').neq('id', currentId ?? '').order('username').limit(7);
+        final users = List<Map<String, dynamic>>.from(rows);
+        await Future.wait(users.map((user) async {
+          final avatar = user['avatar_path'] as String?;
+          if (avatar == null || avatar.isEmpty) return;
+          try { user['avatar_url'] = await client.storage.from('avatars').createSignedUrl(avatar, 900); } catch (_) {}
+        }));
+        if (!mounted || _mentionQuery != query) return;
+        setState(() => _mentionSuggestions = users);
+      } catch (_) { if (mounted && _mentionQuery == query) setState(() => _mentionSuggestions = []); }
+    });
+  }
+
+  void _insertMention(Map<String, dynamic> user) {
+    final caret = _caption.selection.baseOffset;
+    if (caret < 0) return;
+    final start = _mentionStart.clamp(0, caret).toInt();
+    final username = user['username'] as String;
+    final nextText = _caption.text.replaceRange(start, caret, '@' + username + ' ');
+    _caption.value = TextEditingValue(text: nextText, selection: TextSelection.collapsed(offset: start + username.length + 2));
+    setState(() { _selectedMentions[user['id'] as String] = user; _mentionSuggestions = []; _mentionQuery = ''; });
+  }
+
+  Widget _mentionSuggestionsPanel() {
+    if (_mentionSuggestions.isEmpty) return const SizedBox.shrink();
+    return Card(margin: const EdgeInsets.only(top: 6), clipBehavior: Clip.antiAlias,
+      child: Column(mainAxisSize: MainAxisSize.min, children: _mentionSuggestions.map((user) => ListTile(
+        dense: true,
+        leading: CircleAvatar(radius: 19, backgroundImage: user['avatar_url'] == null ? null : NetworkImage(user['avatar_url'] as String),
+          child: user['avatar_url'] == null ? const Icon(Icons.person_outline_rounded, size: 19) : null),
+        title: Text(user['display_name'] as String? ?? user['username'] as String),
+        subtitle: Text('@' + (user['username'] as String), textDirection: TextDirection.ltr),
+        onTap: () => _insertMention(user),
+      )).toList()));
+  }
+
+  Widget _selectedMentionPreview() {
+    if (_selectedMentions.isEmpty) return const SizedBox.shrink();
+    return Padding(padding: const EdgeInsets.only(top: 10), child: Wrap(spacing: 8, runSpacing: 8,
+      children: _selectedMentions.entries.map((entry) {
+        final user = entry.value; final avatar = user['avatar_url'] as String?;
+        return Chip(avatar: CircleAvatar(backgroundImage: avatar == null ? null : NetworkImage(avatar),
+          child: avatar == null ? const Icon(Icons.person, size: 16) : null),
+          label: Text((user['display_name'] ?? user['username']).toString() + ' · @' + user['username'].toString()),
+          onDeleted: () => setState(() => _selectedMentions.remove(entry.key)));
+      }).toList()));
+  }
 
   void _notice(String text, {bool error = false}) {
     if (!mounted) return;
@@ -493,11 +569,14 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
         Text(_t.createCaption, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
         const SizedBox(height: 9),
         TextField(controller: _caption, maxLength: 2200, minLines: 4, maxLines: 8,
+          onChanged: _searchMentions,
           textDirection: TextDirection.rtl,
           decoration: InputDecoration(hintText: _t.createCaptionHint,
             filled: true, fillColor: colors.surfaceContainerHighest.withValues(alpha: .42),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide.none),
             alignLabelWithHint: true)),
+        _mentionSuggestionsPanel(),
+        _selectedMentionPreview(),
         if (_editing) ...[
           const SizedBox(height: 12), const LinearProgressIndicator(), const SizedBox(height: 7),
           Text(_t.createPreparingMedia, textAlign: TextAlign.center,

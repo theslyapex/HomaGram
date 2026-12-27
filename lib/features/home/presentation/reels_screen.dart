@@ -56,6 +56,19 @@ class _ReelsScreenState extends State<ReelsScreen> {
           .order('created_at', ascending: false)
           .limit(60);
     }
+    final taggedNames = <String>{
+      for (final row in rows)
+        ...RegExp(r'(?<![a-zA-Z0-9_])@([a-zA-Z0-9_]{3,24})')
+            .allMatches(row['caption'] as String? ?? '')
+            .map((match) => match.group(1)!.toLowerCase()),
+    };
+    final taggedRows = taggedNames.isEmpty ? <dynamic>[] : await client.from('profiles')
+        .select('id,username,display_name,avatar_path')
+        .inFilter('username', taggedNames.toList());
+    final taggedByName = <String, Map<String, dynamic>>{
+      for (final profile in taggedRows)
+        (profile['username'] as String).toLowerCase(): Map<String, dynamic>.from(profile),
+    };
     final authorIds = rows.map((r) => r['author_id'] as String).toSet().toList();
     final profiles = authorIds.isEmpty ? <dynamic>[] : await client.from('profiles')
         .select('id,avatar_path').inFilter('id', authorIds);
@@ -63,6 +76,19 @@ class _ReelsScreenState extends State<ReelsScreen> {
     final output = <Map<String, dynamic>>[];
     for (final row in rows) {
       final item = Map<String, dynamic>.from(row);
+      final taggedUsernames = RegExp(r'(?<![a-zA-Z0-9_])@([a-zA-Z0-9_]{3,24})')
+          .allMatches(item['caption'] as String? ?? '')
+          .map((match) => match.group(1)!.toLowerCase()).toSet();
+      final taggedProfiles = taggedUsernames.map((name) => taggedByName[name])
+          .whereType<Map<String, dynamic>>()
+          .where((profile) => profile['id'] != item['author_id']).toList();
+      item['mentioned_profiles'] = taggedProfiles;
+      for (final tagged in taggedProfiles) {
+        final taggedAvatar = tagged['avatar_path'] as String?;
+        if (taggedAvatar != null && taggedAvatar.isNotEmpty) {
+          try { tagged['avatar_url'] = await client.storage.from('avatars').createSignedUrl(taggedAvatar, 900); } catch (_) {}
+        }
+      }
       final path = item['media_path'] as String?;
       if (path == null || path.isEmpty ||
           (item['media_type'] != 'video' && item['is_reel'] != true)) continue;
@@ -643,6 +669,41 @@ class _ReelCardState extends State<_ReelCard> with WidgetsBindingObserver {
     }
   }
 
+  Widget _taggedProfiles(List<dynamic> raw) {
+    final profiles = raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+    if (profiles.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(spacing: 7, runSpacing: 7, children: profiles.map((profile) {
+        final id = profile['id'] as String;
+        final avatar = profile['avatar_url'] as String?;
+        final username = profile['username'] as String? ?? '';
+        final name = profile['display_name'] as String? ?? username;
+        return InkWell(
+          borderRadius: BorderRadius.circular(24),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (_) => PublicProfileScreen(userId: id))),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(5, 4, 9, 4),
+            decoration: BoxDecoration(color: Colors.black.withValues(alpha: .48),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: HomaGramTheme.turquoise.withValues(alpha: .65))),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              CircleAvatar(radius: 13,
+                backgroundImage: avatar == null ? null : NetworkImage(avatar),
+                child: avatar == null ? const Icon(Icons.person_outline, size: 13) : null),
+              const SizedBox(width: 6),
+              Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Text(name, style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w900)),
+                Text('@' + username, style: const TextStyle(color: Colors.white70, fontSize: 8)),
+              ]),
+            ]),
+          ),
+        );
+      }).toList()),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = _video;
@@ -926,6 +987,7 @@ class _ReelCardState extends State<_ReelCard> with WidgetsBindingObserver {
                         ),
                       ),
                     ],
+                    _taggedProfiles(widget.reel['mentioned_profiles'] as List? ?? const []),
                     const SizedBox(height: 10),
                     Row(
                       children: [
