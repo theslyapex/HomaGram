@@ -41,7 +41,6 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
   bool get _isReel => _mediaType == 'video';
 
   @override
-  @override
   void dispose() { _mentionTimer?.cancel(); _caption.dispose(); super.dispose(); }
 
   void _searchMentions(String value) {
