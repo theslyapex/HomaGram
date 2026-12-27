@@ -303,13 +303,24 @@ class StoryService {
   static Future<List<Map<String, dynamic>>> _hydrate(List<dynamic> rows) async {
     if (rows.isEmpty) return [];
 
-    final ids = rows.map((r) => r['author_id'] as String).toSet().toList();
+    final ids = rows.map((r) => r['author_id'] as String).toSet();
+    for (final row in rows) {
+      final raw = row['sticker_data'];
+      if (raw is List) {
+        for (final item in raw) {
+          if (item is Map && item['type'] == 'mention_card' && item['user_id'] is String) {
+            ids.add(item['user_id'] as String);
+          }
+        }
+      }
+    }
+    final profileIds = ids.toList();
     final storyIds = rows.map((r) => r['id'] as String).toList();
 
     // Fetch profiles and viewed-state data together instead of serially.
     final profileAndViews = await Future.wait([
       _client.from('profiles')
-          .select('id,username,display_name,avatar_path').inFilter('id', ids),
+          .select('id,username,display_name,avatar_path').inFilter('id', profileIds),
       _client.from('story_views')
           .select('story_id').eq('viewer_id', _uid).inFilter('story_id', storyIds),
     ]);
@@ -385,6 +396,13 @@ class StoryService {
           final item = Map<String, dynamic>.from(raw);
           final path = item['path'] as String?;
           if (path != null) item['signed_url'] = stickerUrls[path];
+          if (item['type'] == 'mention_card') {
+            final taggedProfile = byId[item['user_id']] ?? <String, dynamic>{};
+            item['display_name'] = taggedProfile['display_name'] ?? item['display_name'];
+            item['username'] = taggedProfile['username'] ?? item['username'];
+            final avatarPath = taggedProfile['avatar_path'] as String?;
+            item['avatar_url'] = avatarUrls[avatarPath];
+          }
           return item;
         }).toList();
       }
