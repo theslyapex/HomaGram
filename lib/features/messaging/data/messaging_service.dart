@@ -310,15 +310,20 @@ class MessagingService {
         .limit(200);
     final messages = rows.map((row) => Map<String, dynamic>.from(row)).toList();
     if (messages.isEmpty) return messages;
+
     final ids = messages.map((m) => m['id'] as String).toList();
     final replyIds = messages
         .map((m) => m['reply_to_id'] as String?)
         .whereType<String>()
         .toSet()
         .toList();
+    final deletedByIds = messages
+        .map((m) => m['deleted_by'] as String?)
+        .whereType<String>()
+        .toSet()
+        .toList();
 
-    // Fetch all independent message metadata in parallel. Only timed-image
-    // view lookups depend on the attachment rows returned below.
+    // Independent metadata queries run together to reduce round trips.
     final metadata = await Future.wait<dynamic>([
       replyIds.isEmpty
           ? Future<List<dynamic>>.value(<dynamic>[])
@@ -342,6 +347,7 @@ class MessagingService {
           : _client.from('profiles')
               .select('id,display_name,username').inFilter('id', deletedByIds),
     ]);
+
     final replyRows = metadata[0] as List;
     final attachments = metadata[1] as List;
     final reactions = metadata[2] as List;
@@ -356,32 +362,41 @@ class MessagingService {
             ? (row['body'] as String? ?? '')
             : 'پیام حذف شده است',
     };
-    for (final message in messages) {
-      final replyId = message['reply_to_id'] as String?;
-      if (replyId != null) message['reply_to_body'] = replyById[replyId];
-    }
+    final deletedNames = {
+      for (final profile in deletedProfiles)
+        profile['id'] as String:
+            (profile['display_name'] as String?)?.trim().isNotEmpty == true
+                ? profile['display_name'] as String
+                : '@${profile['username'] ?? ''}',
+    };
 
     final timedAttachmentIds = attachments
         .where((item) => item['is_view_once'] == true)
-        .map((item) => item['id'] as String).toList();
+        .map((item) => item['id'] as String)
+        .toList();
     final viewedTimedIdsFuture = timedAttachmentIds.isEmpty
         ? Future<Set<String>>.value(<String>{})
         : _client.from('message_attachment_views')
             .select('attachment_id')
             .eq('viewer_id', _userId)
             .inFilter('attachment_id', timedAttachmentIds)
-            .then((rows) => rows.map((row) => row['attachment_id'] as String).toSet());
+            .then((viewRows) => viewRows
+                .map((row) => row['attachment_id'] as String)
+                .toSet());
 
-    await Future.wait([
-      viewedTimedIdsFuture.then((_) {}),
-      ...attachments.where((item) => item['is_view_once'] != true).map((item) async {
-        try {
-          item['signed_url'] = await _client.storage.from('chat-media')
-              .createSignedUrl(item['storage_path'] as String, 3600);
-        } catch (_) {
-          item['signed_url'] = null;
-        }
-      }),
+    final signingTasks = attachments
+        .where((item) => item['is_view_once'] != true)
+        .map((item) async {
+          try {
+            item['signed_url'] = await _client.storage.from('chat-media')
+                .createSignedUrl(item['storage_path'] as String, 3600);
+          } catch (_) {
+            item['signed_url'] = null;
+          }
+        });
+    await Future.wait<void>([
+      ...signingTasks,
+      viewedTimedIdsFuture.then<void>((_) {}),
     ]);
     final viewedTimedIds = await viewedTimedIdsFuture;
     for (final item in attachments) {
@@ -391,70 +406,31 @@ class MessagingService {
       }
     }
 
-    final deletedNames = {for (final p in deletedProfiles)
-      p['id'] as String: (p['display_name'] as String?)?.trim().isNotEmpty == true
-        ? p['display_name'] as String : '@${p['username'] ?? ''}'};
-    for (final message in messages) {
-        final replyId = message['reply_to_id'] as String?;
-        if (replyId != null) message['reply_to_body'] = replyById[replyId];
-      }
-    }
-    final attachments = await _client.from('message_attachments')
-        .select('id,message_id,storage_path,uploader_id,mime_type,file_name,size_bytes,is_view_once,duration_ms')
-        .inFilter('message_id', ids);
-    final timedAttachmentIds = attachments
-        .where((item) => item['is_view_once'] == true)
-        .map((item) => item['id'] as String).toList();
-    final viewedTimedIds = timedAttachmentIds.isEmpty
-        ? <String>{}
-        : (await _client.from('message_attachment_views')
-            .select('attachment_id')
-            .eq('viewer_id', _userId)
-            .inFilter('attachment_id', timedAttachmentIds))
-            .map((row) => row['attachment_id'] as String).toSet();
-    for (final item in attachments) {
-      if (item['is_view_once'] == true) {
-        item['signed_url'] = null;
-        item['viewed_by_me'] = viewedTimedIds.contains(item['id']);
-        continue;
-      }
-      try {
-        item['signed_url'] = await _client.storage.from('chat-media')
-            .createSignedUrl(item['storage_path'] as String, 3600);
-      } catch (_) {
-        item['signed_url'] = null;
-      }
-    }
-    final reactions = await _client.from('message_reactions')
-        .select('message_id,user_id,emoji').inFilter('message_id', ids);
-    final receipts = await _client.from('message_receipts')
-        .select('message_id,user_id,read_at').inFilter('message_id', ids);
-    final stars = await _client.from('message_stars')
-        .select('message_id,user_id').eq('user_id', _userId).inFilter('message_id', ids);
-    final pins = await _client.from('conversation_pins')
-        .select('message_id').eq('conversation_id', conversationId).inFilter('message_id', ids);
-    final deletedByIds = messages.map((m) => m['deleted_by'] as String?)
-        .whereType<String>().toSet().toList();
-    final deletedProfiles = deletedByIds.isEmpty ? <dynamic>[] :
-        await _client.from('profiles').select('id,display_name,username').inFilter('id', deletedByIds);
-    final deletedNames = {for (final p in deletedProfiles)
-      p['id'] as String: (p['display_name'] as String?)?.trim().isNotEmpty == true
-        ? p['display_name'] as String : '@${p['username'] ?? ''}'};
     for (final message in messages) {
       final id = message['id'];
-      final ownReceipts = receipts.where((r) => r['message_id'] == id).toList();
-      message['attachments'] = attachments.where((a) => a['message_id'] == id).toList();
-      message['is_starred'] = stars.any((s) => s['message_id'] == id);
-      message['is_pinned'] = pins.any((p) => p['message_id'] == id);
+      final ownReceipts = receipts
+          .where((receipt) => receipt['message_id'] == id)
+          .toList();
+      message['reply_to_body'] = replyById[message['reply_to_id']];
+      message['attachments'] = attachments
+          .where((attachment) => attachment['message_id'] == id)
+          .toList();
+      message['is_starred'] = stars.any((star) => star['message_id'] == id);
+      message['is_pinned'] = pins.any((pin) => pin['message_id'] == id);
       message['deleted_by_name'] = deletedNames[message['deleted_by']];
-      message['reactions'] = reactions.where((r) => r['message_id'] == id).toList();
-      message['read_count'] = ownReceipts.where((r) =>
-          r['user_id'] != message['sender_id'] && r['read_at'] != null).length;
-      message['recipient_count'] = ownReceipts.where((r) =>
-          r['user_id'] != message['sender_id']).length;
+      message['reactions'] = reactions
+          .where((reaction) => reaction['message_id'] == id)
+          .toList();
+      message['read_count'] = ownReceipts.where((receipt) =>
+          receipt['user_id'] != message['sender_id'] &&
+          receipt['read_at'] != null).length;
+      message['recipient_count'] = ownReceipts
+          .where((receipt) => receipt['user_id'] != message['sender_id'])
+          .length;
     }
     return messages;
   }
+
   static Future<void> sendTextMessage(
     String conversationId,
     String body, {
