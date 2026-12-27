@@ -54,26 +54,37 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
   }
 
   Future<void> _load() async {
-    setState(() { _loading = true; _error = null; });
+    if (mounted) setState(() { _loading = true; _error = null; });
     try {
       final client = AuthService.client;
-      final profile = await client.from('profiles')
-          .select('id,username,display_name,bio,avatar_path,created_at')
-          .eq('id', widget.userId).single();
-      final publicBirthday = await client.rpc(
-        'get_public_profile_birthday',
-        params: {'p_profile_id': widget.userId},
-      );
-      profile['public_birth_date'] = publicBirthday;
-      final activeStories = await StoryService.loadActiveStoriesForUser(widget.userId);
-      if (!_isMe) {
-        await client.from('profile_views').upsert({
-          'profile_id': widget.userId,
-          'viewer_id': _myId,
-          'viewed_at': DateTime.now().toUtc().toIso8601String(),
-        }, onConflict: 'profile_id,viewer_id');
-      }
-      final results = await Future.wait([
+
+      // These requests do not depend on one another. Start them together so
+      // profile rendering is not delayed by stories or view tracking.
+      final initial = await Future.wait<dynamic>([
+        client.from('profiles')
+            .select('id,username,display_name,bio,avatar_path,created_at')
+            .eq('id', widget.userId).single(),
+        client.rpc(
+          'get_public_profile_birthday',
+          params: {'p_profile_id': widget.userId},
+        ),
+        StoryService.loadActiveStoriesForUser(widget.userId),
+        if (!_isMe)
+          client.from('profile_views').upsert({
+            'profile_id': widget.userId,
+            'viewer_id': _myId,
+            'viewed_at': DateTime.now().toUtc().toIso8601String(),
+          }, onConflict: 'profile_id,viewer_id')
+        else
+          Future<void>.value(),
+      ]);
+      final profile = Map<String, dynamic>.from(initial[0] as Map);
+      profile['public_birth_date'] = initial[1];
+      final activeStories = List<Map<String, dynamic>>.from(initial[2] as List);
+
+      // Profile counters, posts, follow state and visitor settings are also
+      // independent and can be fetched in one concurrent batch.
+      final core = await Future.wait<dynamic>([
         client.from('user_follows').select('follower_id')
             .eq('following_id', widget.userId),
         client.from('user_follows').select('following_id')
@@ -84,77 +95,107 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
             .select('id,author_id,author_username,author_display_name,caption,media_path,media_type,cover_path,created_at,is_reel')
             .eq('author_id', widget.userId)
             .order('created_at', ascending: false).limit(60),
+        client.from('user_follows').select('following_id')
+            .eq('follower_id', _myId).eq('following_id', widget.userId).maybeSingle(),
+        if (_isMe)
+          client.from('account_settings')
+              .select('show_profile_visitors')
+              .eq('user_id', _myId).maybeSingle()
+        else
+          Future<Map<String, dynamic>?>.value(null),
       ]);
-      final followers = results[0] as List;
-      final following = results[1] as List;
-      final reposts = results[2] as List;
-      final postRows = results[3] as List;
-      final repostIds = reposts.map((r) => r['post_id'] as String).toList();
-      final repostRows = repostIds.isEmpty ? <dynamic>[] : await client.from('posts')
-          .select('id,author_id,author_username,author_display_name,caption,media_path,media_type,cover_path,created_at')
-          .inFilter('id', repostIds).order('created_at', ascending: false);
-      final myFollow = await client.from('user_follows').select('following_id')
-          .eq('follower_id', _myId).eq('following_id', widget.userId).maybeSingle();
 
-      var visitorsEnabled = true;
-      var visitorProfiles = <Map<String, dynamic>>[];
-      if (_isMe) {
-        final settings = await client.from('account_settings')
-            .select('show_profile_visitors')
-            .eq('user_id', _myId).maybeSingle();
-        visitorsEnabled = settings?['show_profile_visitors'] as bool? ?? true;
-        if (visitorsEnabled) {
-          final visitRows = await client.from('profile_views')
+      final followers = core[0] as List;
+      final following = core[1] as List;
+      final reposts = core[2] as List;
+      final postRows = core[3] as List;
+      final myFollow = core[4];
+      final settings = core[5] as Map<String, dynamic>?;
+      final repostIds = reposts.map((r) => r['post_id'] as String).toList();
+      final visitorsEnabled = _isMe
+          ? (settings?['show_profile_visitors'] as bool? ?? true)
+          : true;
+
+      // Repost details and visitor records can load alongside author profiles.
+      final followUp = await Future.wait<dynamic>([
+        repostIds.isEmpty
+            ? Future<List<dynamic>>.value(<dynamic>[])
+            : client.from('posts')
+                .select('id,author_id,author_username,author_display_name,caption,media_path,media_type,cover_path,created_at')
+                .inFilter('id', repostIds)
+                .order('created_at', ascending: false),
+        if (_isMe && visitorsEnabled)
+          client.from('profile_views')
               .select('viewer_id,viewed_at')
               .eq('profile_id', _myId)
               .order('viewed_at', ascending: false)
-              .limit(100);
-          final visitorIds = visitRows.map<String>((r) => r['viewer_id'] as String).toList();
-          final visitorRows = visitorIds.isEmpty
-              ? <dynamic>[]
-              : await client.from('profiles')
-                  .select('id,username,display_name,avatar_path')
-                  .inFilter('id', visitorIds);
-          final byId = {for (final p in visitorRows) p['id'] as String: Map<String,dynamic>.from(p)};
-          await Future.wait(byId.values.map((p) async {
-            final path = p['avatar_path'] as String?;
-            if (path == null || path.isEmpty) return;
-            try { p['avatar_url'] = await client.storage.from('avatars').createSignedUrl(path, 1800); } catch (_) {}
-          }));
-          visitorProfiles = visitRows.map((r) {
-            final p = byId[r['viewer_id'] as String];
-            if (p == null) return null;
-            return <String, dynamic>{
-              ...Map<String, dynamic>.from(p),
-              'viewed_at': r['viewed_at'],
-            };
-          }).whereType<Map<String, dynamic>>().toList();
-        }
-      }
-      String? avatar;
-      final avatarPath = profile['avatar_path'] as String?;
-      if (avatarPath != null) {
-        try { avatar = await client.storage.from('avatars').createSignedUrl(avatarPath, 3600); } catch (_) {}
-      }
-      final authorAvatarUrls = <String, String>{};
+              .limit(100)
+        else
+          Future<List<dynamic>>.value(<dynamic>[]),
+      ]);
+      final repostRows = followUp[0] as List;
+      final visitRows = followUp[1] as List;
+      final visitorIds = visitRows.map<String>((r) => r['viewer_id'] as String).toList();
+
       final authorIds = <String>{
         ...postRows.map((row) => row['author_id'] as String),
         ...repostRows.map((row) => row['author_id'] as String),
       };
-      try {
-        final authorProfiles = authorIds.isEmpty
-            ? <dynamic>[]
-            : await client.from('profiles').select('id,avatar_path').inFilter('id', authorIds.toList());
-        await Future.wait(authorProfiles.map((authorProfile) async {
-          final path = authorProfile['avatar_path'] as String?;
-          if (path == null || path.isEmpty) return;
-          try {
-            final url = await client.storage.from('avatars').createSignedUrl(path, 3600);
-            authorAvatarUrls[authorProfile['id'] as String] = url;
-          } catch (_) {}
-        }));
-      } catch (_) {}
-      if (avatar != null) authorAvatarUrls[widget.userId] = avatar;
+      final related = await Future.wait<dynamic>([
+        authorIds.isEmpty
+            ? Future<List<dynamic>>.value(<dynamic>[])
+            : client.from('profiles')
+                .select('id,avatar_path')
+                .inFilter('id', authorIds.toList()),
+        visitorIds.isEmpty
+            ? Future<List<dynamic>>.value(<dynamic>[])
+            : client.from('profiles')
+                .select('id,username,display_name,avatar_path')
+                .inFilter('id', visitorIds),
+      ]);
+      final authorProfiles = related[0] as List;
+      final visitorRows = related[1] as List;
+
+      final authorAvatarUrls = <String, String>{};
+      final byId = {
+        for (final p in visitorRows)
+          p['id'] as String: Map<String, dynamic>.from(p),
+      };
+      final avatarTasks = <Future<void>>[];
+      final avatarPath = profile['avatar_path'] as String?;
+      if (avatarPath != null && avatarPath.isNotEmpty) {
+        avatarTasks.add(client.storage.from('avatars')
+            .createSignedUrl(avatarPath, 3600)
+            .then<void>((url) { authorAvatarUrls[widget.userId] = url; })
+            .catchError((_) {}));
+      }
+      for (final authorProfile in authorProfiles) {
+        final path = authorProfile['avatar_path'] as String?;
+        if (path == null || path.isEmpty) continue;
+        avatarTasks.add(client.storage.from('avatars')
+            .createSignedUrl(path, 3600)
+            .then<void>((url) {
+              authorAvatarUrls[authorProfile['id'] as String] = url;
+            }).catchError((_) {}));
+      }
+      for (final visitor in byId.values) {
+        final path = visitor['avatar_path'] as String?;
+        if (path == null || path.isEmpty) continue;
+        avatarTasks.add(client.storage.from('avatars')
+            .createSignedUrl(path, 1800)
+            .then<void>((url) { visitor['avatar_url'] = url; })
+            .catchError((_) {}));
+      }
+      await Future.wait(avatarTasks);
+
+      final visitorProfiles = visitRows.map((r) {
+        final p = byId[r['viewer_id'] as String];
+        if (p == null) return null;
+        return <String, dynamic>{
+          ...Map<String, dynamic>.from(p),
+          'viewed_at': r['viewed_at'],
+        };
+      }).whereType<Map<String, dynamic>>().toList();
 
       Future<Map<String, dynamic>> resolvePostMedia(dynamic row) async {
         final post = Map<String, dynamic>.from(row);
@@ -175,6 +216,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
         await Future.wait(tasks);
         return post;
       }
+
       final resolved = await Future.wait([
         ...postRows.map(resolvePostMedia),
         ...repostRows.map(resolvePostMedia),
@@ -183,8 +225,8 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
       final repostPostList = resolved.skip(postRows.length).toList();
       if (!mounted) return;
       setState(() {
-        _profile = Map<String, dynamic>.from(profile);
-        _avatarUrl = avatar;
+        _profile = profile;
+        _avatarUrl = authorAvatarUrls[widget.userId];
         _activeStories = activeStories;
         _followers = followers.length;
         _followingCount = following.length;
@@ -197,8 +239,12 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
         _following = myFollow != null;
         _loading = false;
       });
-    } catch (_) {
-      if (mounted) setState(() { _loading = false; _error = _t.publicProfileLoadFailed; });
+    } catch (error) {
+      debugPrint('HomaGram profile load failed: $error');
+      if (mounted) setState(() {
+        _loading = false;
+        _error = _t.publicProfileLoadFailed;
+      });
     }
   }
 
