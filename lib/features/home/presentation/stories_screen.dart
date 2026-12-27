@@ -720,7 +720,12 @@ class _StoryStickerLayer extends StatelessWidget {
           CircleAvatar(
             radius: 21,
             backgroundColor: const Color(0xFF315B66),
-            child: Text(initial, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900)),
+            backgroundImage: sticker['avatar_url'] is String
+                ? NetworkImage(sticker['avatar_url'] as String)
+                : null,
+            child: sticker['avatar_url'] is String
+                ? null
+                : Text(initial, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900)),
           ),
           const SizedBox(width: 10),
           Flexible(child: Column(
@@ -1134,7 +1139,7 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
       text: nextText,
       selection: TextSelection.collapsed(offset: start + username.length + 2),
     );
-    if (!_stickers.any((item) => item['type'] == 'mention_card' && item['user_id'] == user['id'])) {
+    if (_stickers.length < 20 && !_stickers.any((item) => item['type'] == 'mention_card' && item['user_id'] == user['id'])) {
       _stickers.add({
         'type': 'mention_card',
         'user_id': user['id'],
@@ -1770,10 +1775,23 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
             borderRadius: BorderRadius.circular(22),
             child: SizedBox(
               height: 380,
-              child: StoryTextStoryView(
-                text: _caption.text.isEmpty ? _t.storyPreviewPlaceholder : _caption.text,
-                backgroundKey: _backgroundKey,
-              ),
+              child: Stack(fit: StackFit.expand, children: [
+                StoryTextStoryView(
+                  text: _caption.text.isEmpty ? _t.storyPreviewPlaceholder : _caption.text,
+                  backgroundKey: _backgroundKey,
+                ),
+                if (_stickers.isNotEmpty)
+                  Positioned.fill(child: _StoryStickerLayer(
+                    stickers: _stickers,
+                    interactive: true,
+                    selectedIndex: _selectedStickerIndex,
+                    onSelect: (index) => setState(() {
+                      _selectedStickerIndex = index;
+                      _selectedWidget = null;
+                    }),
+                    onChanged: (value) => setState(() { _stickers..clear()..addAll(value); }),
+                  )),
+              ]),
             ),
           )
         else if (_file == null)
