@@ -401,6 +401,29 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
     );
   }
 
+  Future<void> _openSocialLink(String value) async {
+    final uri = Uri.tryParse(value);
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) return;
+
+    try {
+      // Do not gate this call with canLaunchUrl: Android package visibility
+      // can make that check return false even when a browser can handle HTTPS.
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!opened && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('باز کردن لینک امکان‌پذیر نیست.')),
+        );
+      }
+    } catch (error) {
+      debugPrint('HomaGram social link launch failed: $error');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('باز کردن لینک با خطا مواجه شد.')),
+        );
+      }
+    }
+  }
+
   Widget _socialLinksSection(Map<String, dynamic> rawLinks) {
     const labels = {'instagram':'Instagram','whatsapp':'WhatsApp','telegram':'Telegram','youtube':'YouTube','discord':'Discord','stream':'Stream'};
     const icons = {'instagram':'https://img.icons8.com/color/96/instagram-new--v1.png','whatsapp':'https://img.icons8.com/color/96/whatsapp--v1.png','telegram':'https://img.icons8.com/color/96/telegram-app--v1.png','youtube':'https://img.icons8.com/color/96/youtube-play.png','discord':'https://img.icons8.com/color/96/discord-logo.png','stream':'https://img.icons8.com/color/96/twitch.png'};
@@ -422,7 +445,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
         Wrap(spacing: 9, runSpacing: 9, children: [
           for (final entry in links) InkWell(
             borderRadius: BorderRadius.circular(14),
-            onTap: () async { final uri = Uri.parse(entry.value); if (await canLaunchUrl(uri)) { await launchUrl(uri, mode: LaunchMode.externalApplication); } },
+            onTap: () => _openSocialLink(entry.value),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
               decoration: BoxDecoration(color: Colors.white.withValues(alpha: .09), borderRadius: BorderRadius.circular(14), border: Border.all(color: HomaGramTheme.turquoise.withValues(alpha: .22))),
