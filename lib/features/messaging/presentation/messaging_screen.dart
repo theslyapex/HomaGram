@@ -338,12 +338,7 @@ class _MessagingScreenState extends State<MessagingScreen> {
           ),
           Expanded(
             child: RefreshIndicator(
-              onRefresh: () async {
-                if (!_showArchived) {
-                  setState(() => _showArchived = true);
-                }
-                await _load();
-              },
+              onRefresh: _load,
               child: _loading
                   ? ListView(physics: const AlwaysScrollableScrollPhysics(), children: const [
                       SizedBox(height: 125),
