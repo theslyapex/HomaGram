@@ -145,47 +145,42 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
         final authorProfiles = authorIds.isEmpty
             ? <dynamic>[]
             : await client.from('profiles').select('id,avatar_path').inFilter('id', authorIds.toList());
-        for (final authorProfile in authorProfiles) {
+        await Future.wait(authorProfiles.map((authorProfile) async {
           final path = authorProfile['avatar_path'] as String?;
-          if (path == null || path.isEmpty) continue;
+          if (path == null || path.isEmpty) return;
           try {
-            authorAvatarUrls[authorProfile['id'] as String] =
-                await client.storage.from('avatars').createSignedUrl(path, 3600);
+            final url = await client.storage.from('avatars').createSignedUrl(path, 3600);
+            authorAvatarUrls[authorProfile['id'] as String] = url;
           } catch (_) {}
-        }
+        }));
       } catch (_) {}
       if (avatar != null) authorAvatarUrls[widget.userId] = avatar;
 
-      final posts = <Map<String, dynamic>>[];
-      final repostPostList = <Map<String, dynamic>>[];
-      for (final row in postRows) {
+      Future<Map<String, dynamic>> resolvePostMedia(dynamic row) async {
         final post = Map<String, dynamic>.from(row);
         post['author_avatar_url'] = authorAvatarUrls[post['author_id']];
         final path = post['media_path'] as String?;
-        if (path != null) {
-          try {
-            post['media_url'] = await client.storage.from('post-media').createSignedUrl(path, 3600);
-          } catch (_) {}
-        }
         final coverPath = post['cover_path'] as String?;
-        if (coverPath != null) {
-          try { post['cover_url'] = await client.storage.from('post-media').createSignedUrl(coverPath, 3600); } catch (_) {}
+        final tasks = <Future<void>>[];
+        if (path != null && path.isNotEmpty) {
+          tasks.add(client.storage.from('post-media').createSignedUrl(path, 3600)
+              .then<void>((url) { post['media_url'] = url; })
+              .catchError((_) {}));
         }
-        posts.add(post);
+        if (coverPath != null && coverPath.isNotEmpty) {
+          tasks.add(client.storage.from('post-media').createSignedUrl(coverPath, 3600)
+              .then<void>((url) { post['cover_url'] = url; })
+              .catchError((_) {}));
+        }
+        await Future.wait(tasks);
+        return post;
       }
-      for (final row in repostRows) {
-        final post = Map<String, dynamic>.from(row);
-        post['author_avatar_url'] = authorAvatarUrls[post['author_id']];
-        final path = post['media_path'] as String?;
-        if (path != null) {
-          try { post['media_url'] = await client.storage.from('post-media').createSignedUrl(path, 3600); } catch (_) {}
-        }
-        final coverPath = post['cover_path'] as String?;
-        if (coverPath != null) {
-          try { post['cover_url'] = await client.storage.from('post-media').createSignedUrl(coverPath, 3600); } catch (_) {}
-        }
-        repostPostList.add(post);
-      }
+      final resolved = await Future.wait([
+        ...postRows.map(resolvePostMedia),
+        ...repostRows.map(resolvePostMedia),
+      ]);
+      final posts = resolved.take(postRows.length).toList();
+      final repostPostList = resolved.skip(postRows.length).toList();
       if (!mounted) return;
       setState(() {
         _profile = Map<String, dynamic>.from(profile);

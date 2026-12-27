@@ -27,21 +27,43 @@ class FeedScreen extends StatefulWidget {
 
 class _FeedScreenState extends State<FeedScreen> {
   AppLocalizations get _t => AppLocalizations.of(context)!;
-  late Future<List<Map<String, dynamic>>> _posts;
+  static const int _pageSize = 10;
+  final ScrollController _scrollController = ScrollController();
+  final List<Map<String, dynamic>> _items = [];
   String? _myAvatarUrl;
+  bool _loadingInitial = true;
+  bool _loadingMore = false;
+  bool _hasMore = true;
+  Object? _loadError;
 
   @override
   void initState() {
     super.initState();
-    _posts = _loadPosts();
+    _scrollController.addListener(_onScroll);
     _loadMyAvatar();
+    _loadFirstPage();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients || _loadingMore || !_hasMore) return;
+    if (_scrollController.position.extentAfter < 900) {
+      _loadNextPage();
+    }
   }
 
   Future<void> _loadMyAvatar() async {
     try {
       final client = AuthService.client;
-      final uid = client.auth.currentUser!.id;
-      final profile = await client.from('profiles').select('avatar_path').eq('id', uid).maybeSingle();
+      final uid = client.auth.currentUser?.id;
+      if (uid == null) return;
+      final profile = await client.from('profiles')
+          .select('avatar_path').eq('id', uid).maybeSingle();
       final path = profile?['avatar_path'] as String?;
       if (path == null || path.isEmpty) return;
       final url = await client.storage.from('avatars').createSignedUrl(path, 3600);
@@ -49,59 +71,101 @@ class _FeedScreenState extends State<FeedScreen> {
     } catch (_) {}
   }
 
-  Future<List<Map<String, dynamic>>> _loadPosts() async {
-    final rows = await AuthService.client
-        .from('posts')
+  Future<List<Map<String, dynamic>>> _loadPage(int offset) async {
+    final client = AuthService.client;
+    final rows = await client.from('posts')
         .select('id,author_id,author_username,author_display_name,caption,media_path,media_type,cover_path,created_at')
         .order('created_at', ascending: false)
-        .limit(50);
+        .order('id', ascending: false)
+        .range(offset, offset + _pageSize - 1);
+
     final authorIds = rows.map((row) => row['author_id'] as String).toSet().toList();
     final profiles = authorIds.isEmpty
         ? <dynamic>[]
-        : await AuthService.client.from('profiles')
+        : await client.from('profiles')
             .select('id,avatar_path')
             .inFilter('id', authorIds);
     final profileById = <String, Map<String, dynamic>>{
       for (final profile in profiles)
         profile['id'] as String: Map<String, dynamic>.from(profile),
     };
-    final result = <Map<String, dynamic>>[];
-    for (final item in rows) {
+
+    // Resolve each post's media URLs concurrently instead of waiting for up to
+    // three storage round-trips per post in a serial loop.
+    final result = await Future.wait(rows.map((item) async {
       final post = Map<String, dynamic>.from(item);
       final author = profileById[post['author_id'] as String];
       final avatarPath = author?['avatar_path'] as String?;
-      if (avatarPath != null) {
-        try {
-          post['author_avatar_url'] = await AuthService.client.storage
-              .from('avatars').createSignedUrl(avatarPath, 3600);
-        } catch (_) {}
-      }
-      final path = post['media_path'] as String?;
-      if (path != null) {
-        try {
-          post['media_url'] = await AuthService.client.storage
-              .from('post-media')
-              .createSignedUrl(path, 3600);
-        } catch (_) {
-          post['media_unavailable'] = true;
-        }
-      }
+      final mediaPath = post['media_path'] as String?;
       final coverPath = post['cover_path'] as String?;
-      if (coverPath != null) {
-        try {
-          post['cover_url'] = await AuthService.client.storage
-              .from('post-media').createSignedUrl(coverPath, 3600);
-        } catch (_) {}
+      final futures = <Future<void>>[];
+
+      if (avatarPath != null && avatarPath.isNotEmpty) {
+        futures.add(client.storage.from('avatars')
+            .createSignedUrl(avatarPath, 3600)
+            .then<void>((url) { post['author_avatar_url'] = url; })
+            .catchError((_) {}));
       }
-      result.add(post);
-    }
+      if (mediaPath != null && mediaPath.isNotEmpty) {
+        futures.add(client.storage.from('post-media')
+            .createSignedUrl(mediaPath, 3600)
+            .then<void>((url) { post['media_url'] = url; })
+            .catchError((_) { post['media_unavailable'] = true; }));
+      }
+      if (coverPath != null && coverPath.isNotEmpty) {
+        futures.add(client.storage.from('post-media')
+            .createSignedUrl(coverPath, 3600)
+            .then<void>((url) { post['cover_url'] = url; })
+            .catchError((_) {}));
+      }
+      await Future.wait(futures);
+      return post;
+    }));
     return result;
   }
 
+  Future<void> _loadFirstPage() async {
+    if (mounted) setState(() {
+      _loadingInitial = true;
+      _loadError = null;
+      _items.clear();
+      _hasMore = true;
+    });
+    try {
+      final page = await _loadPage(0);
+      if (!mounted) return;
+      setState(() {
+        _items.addAll(page);
+        _hasMore = page.length == _pageSize;
+        _loadingInitial = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadError = error;
+        _loadingInitial = false;
+      });
+    }
+  }
+
+  Future<void> _loadNextPage() async {
+    if (_loadingInitial || _loadingMore || !_hasMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final page = await _loadPage(_items.length);
+      if (!mounted) return;
+      setState(() {
+        _items.addAll(page);
+        _hasMore = page.length == _pageSize;
+        _loadingMore = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingMore = false);
+    }
+  }
+
   Future<void> _refresh() async {
-    final next = _loadPosts();
-    setState(() => _posts = next);
-    await next;
+    await _loadFirstPage();
   }
 
   Future<void> _createPost() async {
@@ -138,13 +202,13 @@ class _FeedScreenState extends State<FeedScreen> {
                       : null,
                 ),
                 const SizedBox(width: 12),
-                Expanded(
-                  child: Text(_t.feedComposerHint, style: TextStyle(color: Color(0xFF8490A4))),
-                ),
+                Expanded(child: Text(_t.feedComposerHint,
+                    style: const TextStyle(color: Color(0xFF8490A4)))),
                 HomaGramSpringPress(child: IconButton(
                   tooltip: _t.feedCreatePost,
                   onPressed: _createPost,
-                  icon: const Icon(Icons.add_circle_rounded, color: HomaGramTheme.turquoise, size: 29),
+                  icon: const Icon(Icons.add_circle_rounded,
+                      color: HomaGramTheme.turquoise, size: 29),
                 )),
               ],
             ),
@@ -152,63 +216,74 @@ class _FeedScreenState extends State<FeedScreen> {
         ),
       ),
       Expanded(
-        child: FutureBuilder<List<Map<String, dynamic>>>(
-          future: _posts,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
-              return Center(child: CircularProgressIndicator());
-            }
-            if (snapshot.hasError) {
-              return _stateMessage(
-                icon: Icons.cloud_off_outlined,
-                title: _t.feedLoadFailed,
-                message: _t.feedConnectionRetry,
-                action: HomaGramSpringPress(child: TextButton.icon(onPressed: _refresh, icon: const Icon(Icons.refresh), label: Text(_t.feedRetry))),
-              );
-            }
-            final posts = snapshot.data ?? [];
-            if (posts.isEmpty) {
-              return RefreshIndicator(
-                onRefresh: _refresh,
-                child: ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(28, 60, 28, 150),
-                  children: [
-                    const Icon(Icons.dynamic_feed_outlined, size: 62, color: HomaGramTheme.turquoise),
-                    const SizedBox(height: 18),
-                    Text(_t.feedEmptyTitle, textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 8),
-                    Text(_t.feedEmptyMessage,
-                        textAlign: TextAlign.center, style: TextStyle(height: 1.8, color: Color(0xFF7A879B))),
-                    const SizedBox(height: 14),
-                    Center(child: HomaGramSpringPress(child: FilledButton.icon(onPressed: _createPost,
-                        icon: const Icon(Icons.add), label: Text(_t.feedCreateFirstPost)))),
-                  ],
-                ),
-              );
-            }
-            return RefreshIndicator(
-              onRefresh: _refresh,
-              child: ListView.separated(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(14, 8, 14, 160),
-                itemCount: posts.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 12),
-                itemBuilder: (context, index) => PostCard(
-                  post: posts[index],
-                  nextPost: index + 1 < posts.length ? posts[index + 1] : null,
-                  onDeleted: () => _refresh(),
-                ),
-              ),
-            );
-          },
-        ),
+        child: _loadingInitial
+            ? const Center(child: CircularProgressIndicator())
+            : _loadError != null
+                ? _stateMessage(
+                    icon: Icons.cloud_off_outlined,
+                    title: _t.feedLoadFailed,
+                    message: _t.feedConnectionRetry,
+                    action: HomaGramSpringPress(child: TextButton.icon(
+                      onPressed: _refresh,
+                      icon: const Icon(Icons.refresh),
+                      label: Text(_t.feedRetry),
+                    )),
+                  )
+                : _items.isEmpty
+                    ? RefreshIndicator(
+                        onRefresh: _refresh,
+                        child: ListView(
+                          controller: _scrollController,
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(28, 60, 28, 150),
+                          children: [
+                            const Icon(Icons.dynamic_feed_outlined, size: 62,
+                                color: HomaGramTheme.turquoise),
+                            const SizedBox(height: 18),
+                            Text(_t.feedEmptyTitle, textAlign: TextAlign.center,
+                                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                            const SizedBox(height: 8),
+                            Text(_t.feedEmptyMessage, textAlign: TextAlign.center,
+                                style: const TextStyle(height: 1.8, color: Color(0xFF7A879B))),
+                            const SizedBox(height: 14),
+                            Center(child: HomaGramSpringPress(child: FilledButton.icon(
+                              onPressed: _createPost,
+                              icon: const Icon(Icons.add),
+                              label: Text(_t.feedCreateFirstPost),
+                            ))),
+                          ],
+                        ),
+                      )
+                    : RefreshIndicator(
+                        onRefresh: _refresh,
+                        child: ListView.separated(
+                          controller: _scrollController,
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
+                          itemCount: _items.length + (_loadingMore ? 1 : 0),
+                          separatorBuilder: (_, __) => const SizedBox(height: 12),
+                          itemBuilder: (context, index) {
+                            if (index >= _items.length) {
+                              return const Padding(
+                                padding: EdgeInsets.all(18),
+                                child: Center(child: CircularProgressIndicator()),
+                              );
+                            }
+                            return PostCard(
+                              key: ValueKey(_items[index]['id']),
+                              post: _items[index],
+                              nextPost: index + 1 < _items.length ? _items[index + 1] : null,
+                              onDeleted: _refresh,
+                            );
+                          },
+                        ),
+                      ),
       ),
     ],
   ));
 
-  Widget _stateMessage({required IconData icon, required String title, required String message, Widget? action}) =>
+  Widget _stateMessage({required IconData icon, required String title,
+      required String message, Widget? action}) =>
       Center(child: Padding(
         padding: const EdgeInsets.all(28),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -216,7 +291,8 @@ class _FeedScreenState extends State<FeedScreen> {
           const SizedBox(height: 14),
           Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
-          Text(message, textAlign: TextAlign.center, style: const TextStyle(height: 1.8, color: Color(0xFF7A879B))),
+          Text(message, textAlign: TextAlign.center,
+              style: const TextStyle(height: 1.8, color: Color(0xFF7A879B))),
           if (action != null) action,
         ]),
       ));
