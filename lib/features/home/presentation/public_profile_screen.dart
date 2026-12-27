@@ -425,10 +425,10 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
   }
 
   Widget _socialLinksSection(Map<String, dynamic> rawLinks) {
-    const labels = {'instagram':'Instagram','whatsapp':'WhatsApp','telegram':'Telegram','youtube':'YouTube','discord':'Discord','stream':'Stream'};
-    const icons = {'instagram':'https://img.icons8.com/color/96/instagram-new--v1.png','whatsapp':'https://img.icons8.com/color/96/whatsapp--v1.png','telegram':'https://img.icons8.com/color/96/telegram-app--v1.png','youtube':'https://img.icons8.com/color/96/youtube-play.png','discord':'https://img.icons8.com/color/96/discord-logo.png','stream':'https://img.icons8.com/color/96/twitch.png'};
+    const labels = {'instagram':'Instagram','whatsapp':'WhatsApp','telegram':'Telegram','youtube':'YouTube','discord':'Discord','stream':'Stream','website':'وب‌سایت'};
+    const icons = {'instagram':'https://img.icons8.com/color/96/instagram-new--v1.png','whatsapp':'https://img.icons8.com/color/96/whatsapp--v1.png','telegram':'https://img.icons8.com/color/96/telegram-app--v1.png','youtube':'https://img.icons8.com/color/96/youtube-play.png','discord':'https://img.icons8.com/color/96/discord-logo.png','stream':'https://img.icons8.com/color/96/twitch.png','website':'https://img.icons8.com/fluency/96/domain.png'};
     final links = <MapEntry<String, String>>[];
-    for (final key in ['instagram','whatsapp','telegram','youtube','discord','stream']) {
+    for (final key in ['instagram','whatsapp','telegram','youtube','discord','stream','website']) {
       final value = rawLinks[key];
       if (value is String && value.trim().isNotEmpty) {
         final uri = Uri.tryParse(value.trim());
@@ -440,7 +440,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
       margin: const EdgeInsets.only(top: 15), padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(color: Colors.white.withValues(alpha: .07), borderRadius: BorderRadius.circular(18), border: Border.all(color: Colors.white.withValues(alpha: .12))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('شبکه‌های اجتماعی', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)),
+        const Text('شبکه‌های اجتماعی و وب‌سایت', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)),
         const SizedBox(height: 10),
         Wrap(spacing: 9, runSpacing: 9, children: [
           for (final entry in links) InkWell(
