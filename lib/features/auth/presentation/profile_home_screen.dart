@@ -426,6 +426,14 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
       _message(_t.invalidPersianBirthDate, error: true);
       return;
     }
+    for (final key in _socialKeys) {
+      final raw = _socialControllers[key]!.text.trim();
+      if (raw.isNotEmpty && _normalizeSocialUrl(key, raw) == null) {
+        const labels = {'instagram':'اینستاگرام','whatsapp':'واتساپ','telegram':'تلگرام','youtube':'یوتیوب','discord':'دیسکورد','stream':'استریم'};
+        _message('لینک ${labels[key]} معتبر نیست یا به دامنه رسمی آن تعلق ندارد.', error: true);
+        return;
+      }
+    }
     setState(() => _saving = true);
     try {
       final id = AuthService.client.auth.currentUser!.id;
