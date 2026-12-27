@@ -90,6 +90,47 @@ class _FeedScreenState extends State<FeedScreen> {
         profile['id'] as String: Map<String, dynamic>.from(profile),
     };
 
+    // Fetch interaction data once for the whole page, not five times per card.
+    final postIds = rows.map((row) => row['id'] as String).toList();
+    final uid = client.auth.currentUser?.id;
+    if (postIds.isNotEmpty && uid != null) {
+      try {
+        final interactionResults = await Future.wait([
+          client.from('post_likes').select('post_id,user_id').inFilter('post_id', postIds),
+          client.from('post_comments').select('post_id').inFilter('post_id', postIds),
+          client.from('saved_posts').select('post_id').eq('user_id', uid).inFilter('post_id', postIds),
+          client.from('post_reposts').select('post_id').eq('user_id', uid).inFilter('post_id', postIds),
+        ]);
+        final likesByPost = <String, int>{};
+        final commentsByPost = <String, int>{};
+        final likedByMe = <String>{};
+        final savedByMe = <String>{};
+        final repostedByMe = <String>{};
+        for (final row in interactionResults[0]) {
+          final postId = row['post_id'] as String;
+          likesByPost[postId] = (likesByPost[postId] ?? 0) + 1;
+          if (row['user_id'] == uid) likedByMe.add(postId);
+        }
+        for (final row in interactionResults[1]) {
+          final postId = row['post_id'] as String;
+          commentsByPost[postId] = (commentsByPost[postId] ?? 0) + 1;
+        }
+        savedByMe.addAll(interactionResults[2].map((row) => row['post_id'] as String));
+        repostedByMe.addAll(interactionResults[3].map((row) => row['post_id'] as String));
+        for (final row in rows) {
+          final postId = row['id'] as String;
+          row['_interaction_state_loaded'] = true;
+          row['_likes_count'] = likesByPost[postId] ?? 0;
+          row['_comments_count'] = commentsByPost[postId] ?? 0;
+          row['_liked_by_me'] = likedByMe.contains(postId);
+          row['_saved_by_me'] = savedByMe.contains(postId);
+          row['_reposted_by_me'] = repostedByMe.contains(postId);
+        }
+      } catch (_) {
+        // Preserve the per-card fallback if the batch query is unavailable.
+      }
+    }
+
     // Resolve each post's media URLs concurrently instead of waiting for up to
     // three storage round-trips per post in a serial loop.
     final result = await Future.wait(rows.map((item) async {
@@ -317,7 +358,31 @@ class _PostCardState extends State<PostCard> {
   String get _postId => widget.post['id'] as String;
 
   @override
-  void initState() { super.initState(); _loadInteractionState(); }
+  void initState() {
+    super.initState();
+    if (widget.post['_interaction_state_loaded'] == true) {
+      _applyInitialInteractionState();
+    } else {
+      _loadInteractionState();
+    }
+  }
+
+  void _applyInitialInteractionState() {
+    _likes = (widget.post['_likes_count'] as int?) ?? 0;
+    _comments = (widget.post['_comments_count'] as int?) ?? 0;
+    _liked = widget.post['_liked_by_me'] == true;
+    _saved = widget.post['_saved_by_me'] == true;
+    _reposted = widget.post['_reposted_by_me'] == true;
+  }
+
+  @override
+  void didUpdateWidget(covariant PostCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.post, widget.post) &&
+        widget.post['_interaction_state_loaded'] == true) {
+      _applyInitialInteractionState();
+    }
+  }
 
   Future<void> _loadInteractionState() async {
     try {
