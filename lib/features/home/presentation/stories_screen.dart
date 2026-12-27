@@ -702,6 +702,42 @@ class _StoryStickerLayer extends StatelessWidget {
       );
     } else if (isImage) {
       stickerContent = const Icon(Icons.image_not_supported_outlined, size: 42, color: Colors.white);
+    } else if (sticker['type'] == 'mention_card') {
+      final displayName = (sticker['display_name'] as String?)?.trim();
+      final username = (sticker['username'] as String?)?.trim() ?? '';
+      final label = displayName == null || displayName.isEmpty ? username : displayName;
+      final initial = label.isEmpty ? '?' : String.fromCharCode(label.runes.first).toUpperCase();
+      stickerContent = Container(
+        constraints: const BoxConstraints(maxWidth: 250),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        decoration: BoxDecoration(
+          color: const Color(0xE817202D),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0x6678E8D8)),
+          boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 16, offset: Offset(0, 6))],
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          CircleAvatar(
+            radius: 21,
+            backgroundColor: const Color(0xFF315B66),
+            child: Text(initial, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900)),
+          ),
+          const SizedBox(width: 10),
+          Flexible(child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 13)),
+              const SizedBox(height: 2),
+              Text('@$username', maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Color(0xFF8DE9DA), fontSize: 11, fontWeight: FontWeight.w700)),
+            ],
+          )),
+          const SizedBox(width: 7),
+          const Icon(Icons.verified_rounded, color: Color(0xFF8DE9DA), size: 17),
+        ]),
+      );
     } else {
       stickerContent = Text(emoji, style: const TextStyle(fontSize: 48, height: 1.1));
     }
@@ -1086,9 +1122,10 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
     });
   }
 
-  void _insertMention(String username) {
+  void _insertMention(Map<String, dynamic> user) {
     final controller = _mentionTargetController;
     if (controller == null) return;
+    final username = user['username'] as String;
     final caret = controller.selection.baseOffset;
     if (caret < 0) return;
     final start = _mentionStart.clamp(0, caret).toInt();
@@ -1097,6 +1134,18 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
       text: nextText,
       selection: TextSelection.collapsed(offset: start + username.length + 2),
     );
+    if (!_stickers.any((item) => item['type'] == 'mention_card' && item['user_id'] == user['id'])) {
+      _stickers.add({
+        'type': 'mention_card',
+        'user_id': user['id'],
+        'username': username,
+        'display_name': user['display_name'] ?? username,
+        'x': .5,
+        'y': .72,
+        'scale': 1.0,
+        'rotation': 0.0,
+      });
+    }
     _mentionTimer?.cancel();
     setState(() {
       _mentionTargetController = null;
@@ -1118,7 +1167,7 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
           leading: const CircleAvatar(radius: 15, child: Icon(Icons.person_outline, size: 17)),
           title: Text(user['display_name'] as String? ?? user['username'] as String),
           subtitle: Text('@' + (user['username'] as String)),
-          onTap: () => _insertMention(user['username'] as String),
+          onTap: () => _insertMention(user),
         )).toList(),
       ),
     );
