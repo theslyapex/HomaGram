@@ -79,6 +79,21 @@ class _FeedScreenState extends State<FeedScreen> {
         .order('id', ascending: false)
         .range(offset, offset + _pageSize - 1);
 
+    final mentionedUsernames = <String>{
+      for (final row in rows)
+        ...RegExp(r'(?<![a-zA-Z0-9_])@([a-zA-Z0-9_]{3,24})')
+            .allMatches(row['caption'] as String? ?? '')
+            .map((match) => match.group(1)!.toLowerCase()),
+    };
+    final mentionedProfiles = mentionedUsernames.isEmpty
+        ? <dynamic>[]
+        : await client.from('profiles')
+            .select('id,username,display_name,avatar_path')
+            .inFilter('username', mentionedUsernames.toList());
+    final mentionedByUsername = <String, Map<String, dynamic>>{
+      for (final profile in mentionedProfiles)
+        (profile['username'] as String).toLowerCase(): Map<String, dynamic>.from(profile),
+    };
     final authorIds = rows.map((row) => row['author_id'] as String).toSet().toList();
     final profiles = authorIds.isEmpty
         ? <dynamic>[]
@@ -136,6 +151,15 @@ class _FeedScreenState extends State<FeedScreen> {
     final result = await Future.wait(rows.map((item) async {
       final post = Map<String, dynamic>.from(item);
       final author = profileById[post['author_id'] as String];
+      final usernames = RegExp(r'(?<![a-zA-Z0-9_])@([a-zA-Z0-9_]{3,24})')
+          .allMatches(post['caption'] as String? ?? '')
+          .map((match) => match.group(1)!.toLowerCase()).toSet();
+      final taggedProfiles = usernames
+          .map((username) => mentionedByUsername[username])
+          .whereType<Map<String, dynamic>>()
+          .where((profile) => profile['id'] != post['author_id'])
+          .toList();
+      post['mentioned_profiles'] = taggedProfiles;
       final avatarPath = author?['avatar_path'] as String?;
       final mediaPath = post['media_path'] as String?;
       final coverPath = post['cover_path'] as String?;
