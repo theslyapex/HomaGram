@@ -43,6 +43,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
   int _visitorCount = 0;
   bool _visitorsEnabled = true;
   List<Map<String, dynamic>> _visitors = [];
+  List<Map<String, dynamic>> _suggestedUsers = [];
 
   String get _myId => AuthService.client.auth.currentUser!.id;
   bool get _isMe => _myId == widget.userId;
@@ -97,6 +98,8 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
             .order('created_at', ascending: false).limit(60),
         client.from('user_follows').select('following_id')
             .eq('follower_id', _myId).eq('following_id', widget.userId).maybeSingle(),
+        client.from('user_follows').select('following_id')
+            .eq('follower_id', _myId),
         if (_isMe)
           client.from('account_settings')
               .select('show_profile_visitors')
@@ -110,7 +113,14 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
       final reposts = core[2] as List;
       final postRows = core[3] as List;
       final myFollow = core[4];
-      final settings = core[5] as Map<String, dynamic>?;
+      final settings = core[6] as Map<String, dynamic>?;
+      final followedIds = (core[5] as List)
+          .map<String>((row) => row['following_id'] as String).toSet();
+      final suggestionIds = !_isMe
+          ? followers.map<String>((row) => row['follower_id'] as String)
+              .where((id) => id != _myId && id != widget.userId && !followedIds.contains(id))
+              .toSet().take(12).toList()
+          : <String>[];
       final repostIds = reposts.map((r) => r['post_id'] as String).toList();
       final visitorsEnabled = _isMe
           ? (settings?['show_profile_visitors'] as bool? ?? true)
@@ -152,9 +162,15 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
             : client.from('profiles')
                 .select('id,username,display_name,avatar_path')
                 .inFilter('id', visitorIds),
+        suggestionIds.isEmpty
+            ? Future<List<dynamic>>.value(<dynamic>[])
+            : client.from('profiles')
+                .select('id,username,display_name,avatar_path')
+                .inFilter('id', suggestionIds),
       ]);
       final authorProfiles = related[0] as List;
       final visitorRows = related[1] as List;
+      final suggestedRows = related[2] as List;
 
       final authorAvatarUrls = <String, String>{};
       final byId = {
@@ -177,6 +193,16 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
             .then<void>((url) {
               authorAvatarUrls[authorProfile['id'] as String] = url;
             }).catchError((_) {}));
+      }
+      final suggestedUsers = suggestedRows
+          .map<Map<String, dynamic>>((row) => Map<String, dynamic>.from(row))
+          .toList();
+      for (final user in suggestedUsers) {
+        final path = user['avatar_path'] as String?;
+        if (path == null || path.isEmpty) continue;
+        avatarTasks.add(client.storage.from('avatars').createSignedUrl(path, 1800)
+            .then<void>((url) { user['avatar_url'] = url; })
+            .catchError((_) {}));
       }
       for (final visitor in byId.values) {
         final path = visitor['avatar_path'] as String?;
@@ -234,6 +260,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
         _visitorsEnabled = visitorsEnabled;
         _visitors = visitorProfiles;
         _visitorCount = visitorProfiles.length;
+        _suggestedUsers = suggestedUsers;
         _posts = posts;
         _repostPosts = repostPostList;
         _following = myFollow != null;
@@ -328,6 +355,10 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                   _stat(_t.follower, _followers, onTap: () => _showConnections(true)),
                   _stat(_t.following, _followingCount, onTap: () => _showConnections(false)),
                 ]),
+                if (!_isMe && _suggestedUsers.isNotEmpty) ...[
+                  const SizedBox(height: 18),
+                  _suggestedUsersSection(),
+                ],
                 const SizedBox(height: 14),
                 StoryHighlightsStrip(ownerId: widget.userId, isOwner: _isMe),
                 if (_isMe) ...[
@@ -489,6 +520,133 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
           ),
         ),
       ]),
+    );
+  }
+
+  Future<void> _followSuggestedUser(String userId) async {
+    try {
+      await AuthService.client.from('user_follows').insert({
+        'follower_id': _myId,
+        'following_id': userId,
+      });
+      if (mounted) {
+        setState(() {
+          _suggestedUsers.removeWhere((user) => user['id'] == userId);
+          _followingCount++;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('دنبال کردن این حساب انجام نشد. دوباره تلاش کنید.')),
+        );
+      }
+    }
+  }
+
+  Widget _suggestedUsersSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'پیشنهادهایی برای دنبال کردن',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+              ),
+            ),
+            Text(
+              'پیشنهادی',
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.primary,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 190,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: _suggestedUsers.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 10),
+            itemBuilder: (context, index) {
+              final user = _suggestedUsers[index];
+              final id = user['id'] as String;
+              final displayName = (user['display_name'] as String?)?.trim();
+              final username = user['username'] as String? ?? '';
+              final avatarUrl = user['avatar_url'] as String?;
+              return SizedBox(
+                width: 148,
+                child: Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        GestureDetector(
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => PublicProfileScreen(userId: id),
+                            ),
+                          ),
+                          child: Column(
+                            children: [
+                              CircleAvatar(
+                                radius: 32,
+                                backgroundImage: avatarUrl == null
+                                    ? null
+                                    : NetworkImage(avatarUrl),
+                                child: avatarUrl == null
+                                    ? const Icon(Icons.person_outline_rounded, size: 30)
+                                    : null,
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                displayName?.isNotEmpty == true
+                                    ? displayName!
+                                    : '@$username',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                              Text(
+                                '@$username',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textDirection: TextDirection.ltr,
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton(
+                            onPressed: () => _followSuggestedUser(id),
+                            style: FilledButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            child: const Text('دنبال کردن'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 
