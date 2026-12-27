@@ -110,7 +110,7 @@ class _FeedScreenState extends State<FeedScreen> {
         futures.add(client.storage.from('post-media')
             .createSignedUrl(mediaPath, 3600)
             .then<void>((url) { post['media_url'] = url; })
-            .catchError((_) { post['media_unavailable'] = true; });
+            .catchError((_) { post['media_unavailable'] = true; }));
       }
       if (coverPath != null && coverPath.isNotEmpty) {
         futures.add(client.storage.from('post-media')
