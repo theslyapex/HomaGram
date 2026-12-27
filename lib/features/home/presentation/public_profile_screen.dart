@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:homagram/app/presentation/homagram_branding.dart';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../auth/data/auth_service.dart';
@@ -63,7 +64,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
       // profile rendering is not delayed by stories or view tracking.
       final initial = await Future.wait<dynamic>([
         client.from('profiles')
-            .select('id,username,display_name,bio,avatar_path,created_at')
+            .select('id,username,display_name,bio,avatar_path,created_at,social_links')
             .eq('id', widget.userId).single(),
         client.rpc(
           'get_public_profile_birthday',
@@ -400,6 +401,43 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
     );
   }
 
+  Widget _socialLinksSection(Map<String, dynamic> rawLinks) {
+    const labels = {'instagram':'Instagram','whatsapp':'WhatsApp','telegram':'Telegram','youtube':'YouTube','discord':'Discord','stream':'Stream'};
+    const icons = {'instagram':'https://img.icons8.com/color/96/instagram-new--v1.png','whatsapp':'https://img.icons8.com/color/96/whatsapp--v1.png','telegram':'https://img.icons8.com/color/96/telegram-app--v1.png','youtube':'https://img.icons8.com/color/96/youtube-play.png','discord':'https://img.icons8.com/color/96/discord-logo.png','stream':'https://img.icons8.com/color/96/twitch.png'};
+    final links = <MapEntry<String, String>>[];
+    for (final key in ['instagram','whatsapp','telegram','youtube','discord','stream']) {
+      final value = rawLinks[key];
+      if (value is String && value.trim().isNotEmpty) {
+        final uri = Uri.tryParse(value.trim());
+        if (uri != null && uri.scheme == 'https' && uri.host.isNotEmpty) links.add(MapEntry(key, uri.toString()));
+      }
+    }
+    if (links.isEmpty) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.only(top: 15), padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(color: Colors.white.withValues(alpha: .07), borderRadius: BorderRadius.circular(18), border: Border.all(color: Colors.white.withValues(alpha: .12))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('شبکه‌های اجتماعی', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)),
+        const SizedBox(height: 10),
+        Wrap(spacing: 9, runSpacing: 9, children: [
+          for (final entry in links) InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () async { final uri = Uri.parse(entry.value); if (await canLaunchUrl(uri)) { await launchUrl(uri, mode: LaunchMode.externalApplication); } },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+              decoration: BoxDecoration(color: Colors.white.withValues(alpha: .09), borderRadius: BorderRadius.circular(14), border: Border.all(color: HomaGramTheme.turquoise.withValues(alpha: .22))),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Image.network(icons[entry.key]!, width: 23, height: 23, errorBuilder: (_, __, ___) => const Icon(Icons.link_rounded, color: Colors.white, size: 20)),
+                const SizedBox(width: 7), Text(labels[entry.key]!, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 11)),
+                const SizedBox(width: 5), const Icon(Icons.open_in_new_rounded, size: 12, color: Colors.white70),
+              ]),
+            ),
+          ),
+        ]),
+      ]),
+    );
+  }
+
   Widget _header() {
     final p = _profile!;
     final displayName = (p['display_name'] as String?)?.trim();
@@ -481,6 +519,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
           Text(p['bio'] as String, textAlign: TextAlign.center,
             style: const TextStyle(color: Colors.white, height: 1.8, fontSize: 12)),
         ],
+        _socialLinksSection(Map<String, dynamic>.from(p['social_links'] as Map? ?? {})),
         const SizedBox(height: 17),
         if (_isMe)
           SizedBox(width: double.infinity, child: HomaGramSpringPress(child: FilledButton.icon(
