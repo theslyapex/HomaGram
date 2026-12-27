@@ -1,4 +1,6 @@
 import 'package:homagram/app/presentation/homagram_branding.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -39,25 +41,35 @@ class _MessagingScreenState extends State<MessagingScreen> {
   String? _error;
   final TextEditingController _searchController = TextEditingController();
   String _searchTerm = '';
+  Timer? _inboxRefreshTimer;
+  int _loadGeneration = 0;
 
   @override
   void initState() {
     super.initState();
     _load();
-    _channel = MessagingService.watchInbox(_load);
+    _channel = MessagingService.watchInbox(_scheduleInboxRefresh);
+  }
+
+  void _scheduleInboxRefresh() {
+    // Realtime can emit several row changes for one logical send (message,
+    // attachment, receipt). Coalesce them into one inbox refresh.
+    _inboxRefreshTimer?.cancel();
+    _inboxRefreshTimer = Timer(const Duration(milliseconds: 350), _load);
   }
 
   Future<void> _load() async {
+    final generation = ++_loadGeneration;
     try {
       final items = await MessagingService.loadInbox(archived: _showArchived);
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _items = items;
         _loading = false;
         _error = null;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _loading = false;
         _error = _t.inboxLoadFailed;
@@ -187,6 +199,8 @@ class _MessagingScreenState extends State<MessagingScreen> {
 
   @override
   void dispose() {
+    _inboxRefreshTimer?.cancel();
+    _loadGeneration++;
     final channel = _channel;
     if (channel != null) MessagingService.removeChannel(channel);
     _searchController.dispose();
