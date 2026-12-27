@@ -103,19 +103,19 @@ class _FeedScreenState extends State<FeedScreen> {
       if (avatarPath != null && avatarPath.isNotEmpty) {
         futures.add(client.storage.from('avatars')
             .createSignedUrl(avatarPath, 3600)
-            .then((url) => post['author_avatar_url'] = url)
+            .then<void>((url) { post['author_avatar_url'] = url; })
             .catchError((_) {}));
       }
       if (mediaPath != null && mediaPath.isNotEmpty) {
         futures.add(client.storage.from('post-media')
             .createSignedUrl(mediaPath, 3600)
-            .then((url) => post['media_url'] = url)
-            .catchError((_) => post['media_unavailable'] = true));
+            .then<void>((url) { post['media_url'] = url; })
+            .catchError((_) { post['media_unavailable'] = true; });
       }
       if (coverPath != null && coverPath.isNotEmpty) {
         futures.add(client.storage.from('post-media')
             .createSignedUrl(coverPath, 3600)
-            .then((url) => post['cover_url'] = url)
+            .then<void>((url) { post['cover_url'] = url; })
             .catchError((_) {}));
       }
       await Future.wait(futures);
