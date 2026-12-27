@@ -124,6 +124,29 @@ class MessagingService {
       );
     }
 
+    final photoEntries = await Future.wait(conversations.map((conversation) async {
+      if (conversation['kind'] == 'direct') {
+        return MapEntry<String, String?>(
+          conversation['id'] as String,
+          otherMemberByConversation[conversation['id']] == null
+              ? null
+              : profileById[otherMemberByConversation[conversation['id']]]?['avatar_url'] as String?,
+        );
+      }
+      final path = conversation['photo_path'] as String?;
+      if (path == null || path.isEmpty) {
+        return MapEntry<String, String?>(conversation['id'] as String, null);
+      }
+      try {
+        final url = await _client.storage.from('conversation-photos')
+            .createSignedUrl(path, 3600);
+        return MapEntry<String, String?>(conversation['id'] as String, url);
+      } catch (_) {
+        return MapEntry<String, String?>(conversation['id'] as String, null);
+      }
+    }));
+    final photoUrlByConversation = Map<String, String?>.fromEntries(photoEntries);
+
     final previews = <ConversationPreview>[];
     for (final conversation in conversations) {
       final id = conversation['id'] as String;
@@ -163,23 +186,7 @@ class MessagingService {
         }
       }
 
-      String? photoUrl;
-      if (kind == 'direct') {
-        final peerId = otherMemberByConversation[id];
-        photoUrl = peerId == null ? null : profileById[peerId]?['avatar_url'] as String?;
-      } else {
-        final photoPath = conversation['photo_path'] as String?;
-        if (photoPath != null && photoPath.isNotEmpty) {
-          try {
-            photoUrl = await _client.storage
-                .from('conversation-photos')
-                .createSignedUrl(photoPath, 3600);
-          } catch (error) {
-            // Keep the conversation visible even if its private photo cannot be signed.
-            photoUrl = null;
-          }
-        }
-      }
+      final photoUrl = photoUrlByConversation[id];
 
       previews.add(ConversationPreview(
         id: id,
@@ -309,18 +316,85 @@ class MessagingService {
         .whereType<String>()
         .toSet()
         .toList();
-    if (replyIds.isNotEmpty) {
-      final replyRows = await _client.from('messages')
-          .select('id,body,deleted_at')
-          .eq('conversation_id', conversationId)
-          .inFilter('id', replyIds);
-      final replyById = {
-        for (final row in replyRows)
-          row['id'] as String: row['deleted_at'] == null
-              ? (row['body'] as String? ?? '')
-              : 'پیام حذف شده است',
-      };
-      for (final message in messages) {
+
+    // Fetch all independent message metadata in parallel. Only timed-image
+    // view lookups depend on the attachment rows returned below.
+    final metadata = await Future.wait<dynamic>([
+      replyIds.isEmpty
+          ? Future<List<dynamic>>.value(<dynamic>[])
+          : _client.from('messages')
+              .select('id,body,deleted_at')
+              .eq('conversation_id', conversationId)
+              .inFilter('id', replyIds),
+      _client.from('message_attachments')
+          .select('id,message_id,storage_path,uploader_id,mime_type,file_name,size_bytes,is_view_once,duration_ms')
+          .inFilter('message_id', ids),
+      _client.from('message_reactions')
+          .select('message_id,user_id,emoji').inFilter('message_id', ids),
+      _client.from('message_receipts')
+          .select('message_id,user_id,read_at').inFilter('message_id', ids),
+      _client.from('message_stars')
+          .select('message_id,user_id').eq('user_id', _userId).inFilter('message_id', ids),
+      _client.from('conversation_pins')
+          .select('message_id').eq('conversation_id', conversationId).inFilter('message_id', ids),
+      deletedByIds.isEmpty
+          ? Future<List<dynamic>>.value(<dynamic>[])
+          : _client.from('profiles')
+              .select('id,display_name,username').inFilter('id', deletedByIds),
+    ]);
+    final replyRows = metadata[0] as List;
+    final attachments = metadata[1] as List;
+    final reactions = metadata[2] as List;
+    final receipts = metadata[3] as List;
+    final stars = metadata[4] as List;
+    final pins = metadata[5] as List;
+    final deletedProfiles = metadata[6] as List;
+
+    final replyById = {
+      for (final row in replyRows)
+        row['id'] as String: row['deleted_at'] == null
+            ? (row['body'] as String? ?? '')
+            : 'پیام حذف شده است',
+    };
+    for (final message in messages) {
+      final replyId = message['reply_to_id'] as String?;
+      if (replyId != null) message['reply_to_body'] = replyById[replyId];
+    }
+
+    final timedAttachmentIds = attachments
+        .where((item) => item['is_view_once'] == true)
+        .map((item) => item['id'] as String).toList();
+    final viewedTimedIdsFuture = timedAttachmentIds.isEmpty
+        ? Future<Set<String>>.value(<String>{})
+        : _client.from('message_attachment_views')
+            .select('attachment_id')
+            .eq('viewer_id', _userId)
+            .inFilter('attachment_id', timedAttachmentIds)
+            .then((rows) => rows.map((row) => row['attachment_id'] as String).toSet());
+
+    await Future.wait([
+      viewedTimedIdsFuture.then((_) {}),
+      ...attachments.where((item) => item['is_view_once'] != true).map((item) async {
+        try {
+          item['signed_url'] = await _client.storage.from('chat-media')
+              .createSignedUrl(item['storage_path'] as String, 3600);
+        } catch (_) {
+          item['signed_url'] = null;
+        }
+      }),
+    ]);
+    final viewedTimedIds = await viewedTimedIdsFuture;
+    for (final item in attachments) {
+      if (item['is_view_once'] == true) {
+        item['signed_url'] = null;
+        item['viewed_by_me'] = viewedTimedIds.contains(item['id']);
+      }
+    }
+
+    final deletedNames = {for (final p in deletedProfiles)
+      p['id'] as String: (p['display_name'] as String?)?.trim().isNotEmpty == true
+        ? p['display_name'] as String : '@${p['username'] ?? ''}'};
+    for (final message in messages) {
         final replyId = message['reply_to_id'] as String?;
         if (replyId != null) message['reply_to_body'] = replyById[replyId];
       }
