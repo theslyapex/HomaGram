@@ -1,6 +1,11 @@
 import 'app_language.dart';
 import '../l10n/generated/app_localizations.dart';
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'dart:math' as math;
 
 import 'package:app_links/app_links.dart';
@@ -55,6 +60,9 @@ class _HomaGramAppState extends State<HomaGramApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_checkForOptionalUpdate());
+    });
     if (!widget.supabaseConfigured) return;
     BugReportPreferences.load();
     _shakeSubscription = accelerometerEventStream().listen(
@@ -92,6 +100,86 @@ class _HomaGramAppState extends State<HomaGramApp> with WidgetsBindingObserver {
     }
   }
 
+  static const String _updateManifestUrl =
+      'https://raw.githubusercontent.com/theslyapex/HomaGram/main/app_update.json';
+
+  int _compareVersions(String current, String latest) {
+    List<int> parts(String value) => value
+        .trim()
+        .replaceFirst(RegExp(r'^v', caseSensitive: false), '')
+        .split('.')
+        .map((part) => int.tryParse(part.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0)
+        .toList();
+    final a = parts(current);
+    final b = parts(latest);
+    final length = math.max(a.length, b.length);
+    for (var i = 0; i < length; i++) {
+      final left = i < a.length ? a[i] : 0;
+      final right = i < b.length ? b[i] : 0;
+      if (left != right) return left.compareTo(right);
+    }
+    return 0;
+  }
+
+  Future<void> _checkForOptionalUpdate() async {
+    HttpClient? client;
+    try {
+      final info = await PackageInfo.fromPlatform();
+      client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+      final request = await client.getUrl(Uri.parse(_updateManifestUrl))
+          .timeout(const Duration(seconds: 6));
+      request.headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
+      final response = await request.close().timeout(const Duration(seconds: 6));
+      if (response.statusCode != HttpStatus.ok) return;
+      final raw = await response.transform(utf8.decoder).join()
+          .timeout(const Duration(seconds: 6));
+      final manifest = jsonDecode(raw);
+      if (manifest is! Map<String, dynamic>) return;
+      final latestVersion = manifest['latest_version']?.toString() ?? '';
+      final releasePage = manifest['release_page']?.toString() ??
+          'https://alishams.ir/case-studies/homagram.html';
+      if (latestVersion.isEmpty ||
+          _compareVersions(info.version, latestVersion) >= 0 ||
+          !mounted) return;
+      final dialogContext = homagramNavigatorKey.currentContext;
+      if (dialogContext == null || !dialogContext.mounted) return;
+      await showDialog<void>(
+        context: dialogContext,
+        barrierDismissible: true,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('نسخه جدید هماگرام منتشر شده است'),
+          content: Text(
+            'نسخه فعلی شما ${info.version} است و نسخه جدید ${latestVersion} در دسترس قرار گرفته است.\n\n'
+            'می‌توانید نسخه جدید را از وب‌سایت رسمی استودیو دریافت کنید. '
+            'انتشار نسخه جدید در بازار ممکن است چند روز زمان ببرد؛ تا آن زمان می‌توانید با همین نسخه به استفاده از هماگرام ادامه دهید.',
+            textDirection: TextDirection.rtl,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('با همین نسخه ادامه می‌دهم'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                Navigator.of(dialogContext).pop();
+                try {
+                  await launchUrl(Uri.parse(releasePage),
+                      mode: LaunchMode.externalApplication);
+                } catch (error) {
+                  debugPrint('Could not open official update page: $error');
+                }
+              },
+              child: const Text('دریافت نسخه جدید'),
+            ),
+          ],
+        ),
+      );
+    } catch (error) {
+      debugPrint('Optional update check skipped: $error');
+    } finally {
+      client?.close(force: true);
+    }
+  }
   void _handleAccelerometer(AccelerometerEvent event) {
     if (!BugReportPreferences.shakeEnabled.value ||
         AuthService.client.auth.currentUser == null) return;
