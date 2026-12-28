@@ -204,9 +204,13 @@ begin
        or (b.blocker_id = v_peer and b.blocked_id = v_uid)
   ) then raise exception 'Watch session unavailable'; end if;
 
+  -- Serialize invitation creation for both users to avoid parallel active sessions.
+  perform pg_advisory_xact_lock(hashtext(least(v_uid::text, v_peer::text)));
+  perform pg_advisory_xact_lock(hashtext(greatest(v_uid::text, v_peer::text)));
+
   if exists (
     select 1 from public.reel_watch_sessions s
-    where s.status in ('pending','active')
+    where s.status in ('pending','active') and s.expires_at > now()
       and (s.invited_by in (v_uid, v_peer) or s.invited_user_id in (v_uid, v_peer))
   ) then raise exception 'One participant already has a pending or active watch session'; end if;
 
