@@ -11,11 +11,26 @@ class NotificationService {
     final userId = _client.auth.currentUser?.id;
     if (userId == null) return [];
     final rows = await _client.from('notifications')
-        .select('id,actor_id,type,entity_id,entity_type,message,is_read,created_at')
+        .select('id,actor_id,type,entity_id,entity_type,message,priority,is_read,created_at')
         .eq('recipient_id', userId)
         .order('created_at', ascending: false)
         .limit(limit);
     final items = List<Map<String, dynamic>>.from(rows);
+    final announcementIds = items.where((e) => e['type'] == 'official_announcement')
+        .map((e) => e['entity_id'] as String?).whereType<String>().toSet().toList();
+    if (announcementIds.isNotEmpty) {
+      final announcements = await _client.from('official_announcements')
+          .select('id,title,image_url,action_url,priority')
+          .inFilter('id', announcementIds);
+      final byAnnouncementId = {for (final row in announcements)
+        row['id'] as String: Map<String, dynamic>.from(row)};
+      for (final item in items) {
+        final id = item['entity_id'] as String?;
+        if (item['type'] == 'official_announcement' && id != null) {
+          item['announcement'] = byAnnouncementId[id];
+        }
+      }
+    }
     final ids = items.map((e) => e['actor_id'] as String?)
         .whereType<String>().toSet().toList();
     if (ids.isEmpty) return items;
