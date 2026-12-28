@@ -64,3 +64,10 @@ The repository currently has Flutter unit/widget tests but no established databa
 - Conversation members and messages are pre-aggregated separately before joining the index, avoiding member/message join fan-out and inflated counts.
 
 These are source-level review changes only. They have not yet been executed against PostgreSQL; syntax, grants, plans and authorization behavior remain unverified in a disposable test database.
+
+
+## Isolated PostgreSQL test harness added
+- Added `supabase/drafts/tests/admin_moderation_cases_test.sql` with a minimal Supabase-shaped fixture and assertions for anonymous execution denial, non-admin denial, report-required case creation, self-approval denial, independent approval, assigned-reviewer-only reads, read audit logging, closure revocation, expiry revocation, and direct table access denial.
+- Added `.github/workflows/moderation-sql-ci.yml` to run the test script against a disposable PostgreSQL 16 service in GitHub Actions.
+- This test harness does not connect to or mutate the production Supabase project. It validates the draft against a minimal fixture, not the complete live production schema.
+- The CI run must complete successfully before claiming SQL validation. If the workflow fails, fix the fixture/test or SQL and rerun; do not merge or deploy this draft.
