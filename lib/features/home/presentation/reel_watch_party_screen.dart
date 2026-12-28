@@ -36,6 +36,9 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
   bool _applyingRemote = false;
   bool _liked = false;
   bool _sessionEnded = false;
+  bool _hasMore = true;
+  bool _loadingMore = false;
+  String? _lastCreatedAt;
   Timer? _positionTimer;
   String? _error;
   int _lastSequence = -1;
@@ -61,17 +64,9 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
           .eq('is_public', true)
           .order('created_at', ascending: false)
           .limit(60);
-      final reels = <Map<String, dynamic>>[];
-      for (final row in rows) {
-        final item = Map<String, dynamic>.from(row);
-        final path = item['media_path'] as String?;
-        if (path == null || path.isEmpty) continue;
-        try {
-          item['media_url'] = await _client.storage.from('post-media')
-              .createSignedUrl(path, 3600);
-          reels.add(item);
-        } catch (_) {}
-      }
+      final reels = await _hydrateRows(rows);
+      _lastCreatedAt = rows.isEmpty ? null : rows.last['created_at']?.toString();
+      _hasMore = rows.length == 60;
       if (!mounted) return;
       if (reels.isEmpty) throw StateError('فعلاً ریلز قابل پخشی پیدا نشد.');
       var startIndex = session.currentPostId == null
@@ -104,6 +99,59 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
         _error = error.toString().replaceFirst('Bad state: ', '');
         _loading = false;
       });
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> _hydrateRows(List<dynamic> rows) async {
+    final output = <Map<String, dynamic>>[];
+    for (final row in rows) {
+      final item = Map<String, dynamic>.from(row);
+      final path = item['media_path'] as String?;
+      if (path == null || path.isEmpty) continue;
+      try {
+        item['media_url'] = await _client.storage.from('post-media')
+            .createSignedUrl(path, 3600);
+        output.add(item);
+      } catch (_) {}
+    }
+    return output;
+  }
+
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_hasMore || _reels.isEmpty) return;
+    final cursor = _lastCreatedAt;
+    if (cursor == null) {
+      if (mounted) setState(() => _hasMore = false);
+      return;
+    }
+    _loadingMore = true;
+    try {
+      final rows = await _client.from('posts')
+          .select('id,author_id,author_username,author_display_name,caption,media_path,media_type,cover_path,created_at,is_public,is_reel')
+          .eq('is_reel', true)
+          .eq('is_public', true)
+          .lt('created_at', cursor)
+          .order('created_at', ascending: false)
+          .limit(60);
+      final next = await _hydrateRows(rows);
+      if (!mounted) return;
+      setState(() {
+        _reels = [..._reels, ...next];
+        _lastCreatedAt = rows.isEmpty ? _lastCreatedAt : rows.last['created_at']?.toString();
+        _hasMore = rows.length == 60;
+      });
+    } catch (error) {
+      if (mounted) _snack('دریافت ریلزهای بعدی ناموفق بود: $error');
+    } finally {
+      _loadingMore = false;
+    }
+  }
+
+  Future<void> _loadMoreUntilPost(String postId) async {
+    while (mounted && _hasMore && !_reels.any((reel) => reel['id'] == postId)) {
+      final before = _reels.length;
+      await _loadMore();
+      if (_reels.length == before) break;
     }
   }
 
@@ -142,6 +190,10 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
       });
       await _video?.pause();
       return;
+    }
+    if (session.currentPostId != null &&
+        !_reels.any((r) => r['id'] == session.currentPostId)) {
+      await _loadMoreUntilPost(session.currentPostId!);
     }
     final targetIndex = session.currentPostId == null
         ? _index
@@ -310,7 +362,13 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
   }
 
   Future<void> _onPageChanged(int index) async {
-    if (_applyingRemote || index == _index || index < 0 || index >= _reels.length) return;
+    if (_applyingRemote || index < 0) return;
+    if (index >= _reels.length) {
+      await _loadMore();
+      if (index < _reels.length && mounted) await _onPageChanged(index);
+      return;
+    }
+    if (index == _index) return;
     final direction = index > _index ? 'next' : 'previous';
     setState(() {
       _index = index;
@@ -507,9 +565,12 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
         PageView.builder(
           controller: _pageController,
           scrollDirection: Axis.vertical,
-          itemCount: _reels.length,
+          itemCount: _reels.length + (_hasMore ? 1 : 0),
           onPageChanged: _onPageChanged,
           itemBuilder: (context, index) {
+            if (index >= _reels.length) {
+              return const Center(child: CircularProgressIndicator(color: Colors.white));
+            }
             final reel = _reels[index];
             final active = index == _index;
             return Stack(fit: StackFit.expand, children: [
