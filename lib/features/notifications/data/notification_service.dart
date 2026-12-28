@@ -31,7 +31,47 @@ class NotificationService {
         }
       }
     }
-    final ids = items.map((e) => e['actor_id'] as String?)
+    final channelConversationIds = items
+        .where((item) => item['type'] == 'message_new')
+        .map((item) => item['entity_id'] as String?)
+        .whereType<String>()
+        .toSet()
+        .toList();
+    final channelByConversation = <String, Map<String, dynamic>>{};
+    if (channelConversationIds.isNotEmpty) {
+      final conversationRows = await _client.from('conversations')
+          .select('id,kind,title,photo_path')
+          .eq('kind', 'channel')
+          .inFilter('id', channelConversationIds);
+      final channelRows = await _client.from('channels')
+          .select('conversation_id,slug,is_public,is_verified')
+          .inFilter('conversation_id', channelConversationIds);
+      final channelIds = channelRows.map((row) => row['conversation_id'] as String).toSet();
+      for (final row in conversationRows) {
+        final id = row['id'] as String;
+        if (!channelIds.contains(id)) continue;
+        final channel = Map<String, dynamic>.from(row);
+        final path = channel['photo_path'] as String?;
+        if (path != null && path.isNotEmpty) {
+          try {
+            channel['photo_url'] = await _client.storage
+                .from('conversation-photos').createSignedUrl(path, 1800);
+          } catch (_) {
+            channel['photo_url'] = null;
+          }
+        }
+        channelByConversation[id] = channel;
+      }
+    }
+    for (final item in items) {
+      final id = item['entity_id'] as String?;
+      if (item['type'] == 'message_new' && id != null &&
+          channelByConversation.containsKey(id)) {
+        item['channel'] = channelByConversation[id];
+      }
+    }
+    final ids = items.where((e) => e['channel'] == null)
+        .map((e) => e['actor_id'] as String?)
         .whereType<String>().toSet().toList();
     if (ids.isEmpty) return items;
     final profiles = await _client.from('profiles')

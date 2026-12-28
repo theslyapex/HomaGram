@@ -154,6 +154,31 @@ Deno.serve(async (req: Request) => {
         priority = String(announcement.priority ?? "normal");
       }
     }
+    if (row.type === "message_new" && row.entity_type === "conversation" && row.entity_id) {
+      const { data: conversation } = await admin.from("conversations")
+        .select("id,kind,title,photo_path")
+        .eq("id", row.entity_id)
+        .eq("kind", "channel")
+        .maybeSingle();
+      if (conversation) {
+        const { data: channel } = await admin.from("channels")
+          .select("conversation_id")
+          .eq("conversation_id", row.entity_id)
+          .maybeSingle();
+        if (channel) {
+          const channelName = String(conversation.title ?? "کانال").trim() || "کانال";
+          title = channelName;
+          body = `${channelName} پیام جدیدی فرستاد.`;
+          const photoPath = conversation.photo_path;
+          if (photoPath) {
+            const { data: signedPhoto } = await admin.storage
+              .from("conversation-photos")
+              .createSignedUrl(String(photoPath), 1800);
+            imageUrl = signedPhoto?.signedUrl ?? null;
+          }
+        }
+      }
+    }
     let sent = 0;
     const failures: string[] = [];
 
