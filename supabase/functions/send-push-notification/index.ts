@@ -117,7 +117,9 @@ Deno.serve(async (req: Request) => {
       .maybeSingle();
 
     const isMessage = ["message_new", "support_message", "support_reply"].includes(String(row.type ?? ""));
-    if (preference && (isMessage ? preference.messages_enabled === false : preference.social_enabled === false)) {
+    // Official service announcements are mandatory and bypass personal social/message preferences.
+    if (row.type !== "official_announcement" && preference &&
+        (isMessage ? preference.messages_enabled === false : preference.social_enabled === false)) {
       return Response.json({ skipped: "notifications_disabled" }, { status: 200, headers: corsHeaders });
     }
 
@@ -135,8 +137,23 @@ Deno.serve(async (req: Request) => {
       throw new Error("Firebase service account JSON is incomplete");
     }
     const accessToken = await getGoogleAccessToken(serviceAccount);
-    const title = "HomaGram";
-    const body = String(row.message ?? "اعلان جدیدی دارید").slice(0, 240);
+    let title = "HomaGram";
+    let body = String(row.message ?? "اعلان جدیدی دارید").slice(0, 240);
+    let imageUrl: string | null = null;
+    let actionUrl: string | null = null;
+    let priority = "normal";
+    if (row.type === "official_announcement") {
+      const { data: announcement } = await admin.from("official_announcements")
+        .select("title,body,image_url,action_url,priority")
+        .eq("id", row.entity_id).maybeSingle();
+      if (announcement) {
+        title = String(announcement.title ?? "اطلاعیه رسمی HomaGram").slice(0, 120);
+        body = String(announcement.body ?? body).slice(0, 240);
+        imageUrl = announcement.image_url ?? null;
+        actionUrl = announcement.action_url ?? null;
+        priority = String(announcement.priority ?? "normal");
+      }
+    }
     let sent = 0;
     const failures: string[] = [];
 
