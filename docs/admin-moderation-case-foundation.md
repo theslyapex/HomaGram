@@ -54,3 +54,13 @@ This is a draft SQL proposal only. It has not been applied to any database and i
 | Non-allowlisted status/category/action supplied | Constraint or validation error |
 
 The repository currently has Flutter unit/widget tests but no established database integration-test harness. These SQL authorization scenarios must be run in an isolated Supabase local/test database before this draft is converted into a deployable migration. Flutter CI alone cannot validate SQL behavior.
+
+
+## Additional security and query review (2026-12-28)
+- Private RPC execution is explicitly revoked from `PUBLIC` and `anon`, then granted to `authenticated`; each RPC still performs its own admin check.
+- Reading a case's messages is restricted to the case creator and the independent approver, not every admin.
+- A report can open at most one moderation case (unique report index).
+- Conversation deletion is restricted while a case exists, preserving the case and access-log audit trail.
+- Conversation members and messages are pre-aggregated separately before joining the index, avoiding member/message join fan-out and inflated counts.
+
+These are source-level review changes only. They have not yet been executed against PostgreSQL; syntax, grants, plans and authorization behavior remain unverified in a disposable test database.
