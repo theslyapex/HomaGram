@@ -227,6 +227,8 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
     if (type == 'reaction' && actor != _client.auth.currentUser?.id) {
       final emoji = (event['payload'] as Map?)?['emoji']?.toString() ?? '✨';
       if (mounted) _snack('همراه شما واکنش نشان داد $emoji');
+    } else if (type == 'watch_comment' && actor != _client.auth.currentUser?.id) {
+      if (mounted) _snack('همراه شما برای این ریلز نظر گذاشت.');
     } else if (type == 'shared_like' &&
         event['post_id'] == _current?['id'] &&
         actor != _client.auth.currentUser?.id && mounted) {
@@ -455,9 +457,16 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
     if (wasPlaying) await _sendState('pause',
       positionMs: _video!.value.position.inMilliseconds);
     if (!mounted) return;
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => PostCommentsScreen(postId: reel['id'] as String),
-    ));
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      builder: (_) => _WatchCommentsSheet(
+        sessionId: widget.sessionId,
+        postId: reel['id'] as String,
+      ),
+    );
     if (wasPlaying && mounted && !_sessionEnded) await _sendState('play',
       positionMs: _video?.value.position.inMilliseconds ?? 0);
   }
@@ -794,6 +803,184 @@ class _WatchChatSheetState extends State<_WatchChatSheet> {
           const SizedBox(width: 8),
           IconButton.filled(onPressed: _sending ? null : _send,
             icon: const Icon(Icons.send_rounded)),
+        ]),
+      )),
+    ]),
+  );
+}
+
+
+class _WatchCommentsSheet extends StatefulWidget {
+  const _WatchCommentsSheet({
+    required this.sessionId,
+    required this.postId,
+  });
+
+  final String sessionId;
+  final String postId;
+
+  @override
+  State<_WatchCommentsSheet> createState() => _WatchCommentsSheetState();
+}
+
+class _WatchCommentsSheetState extends State<_WatchCommentsSheet> {
+  final _controller = TextEditingController();
+  bool _loading = true;
+  bool _sending = false;
+  List<Map<String, dynamic>> _comments = [];
+  RealtimeChannel? _eventsChannel;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _eventsChannel = Supabase.instance.client
+        .channel('watch-comments-${widget.sessionId}')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.insert,
+          schema: 'public',
+          table: 'reel_watch_session_events',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'session_id',
+            value: widget.sessionId,
+          ),
+          callback: (payload) {
+            if (payload.newRecord['event_type'] == 'watch_comment') {
+              _load();
+            }
+          },
+        )
+        .subscribe();
+  }
+
+  Future<void> _load() async {
+    try {
+      final rows = await Supabase.instance.client.from('post_comments')
+          .select('id,user_id,body,created_at,watch_session_id')
+          .eq('post_id', widget.postId)
+          .order('created_at', ascending: true)
+          .limit(100);
+      final ids = rows.map((row) => row['user_id'] as String).toSet().toList();
+      final profiles = ids.isEmpty ? <dynamic>[] : await Supabase.instance.client
+          .from('profiles')
+          .select('id,username,display_name')
+          .inFilter('id', ids);
+      final byId = {
+        for (final profile in profiles)
+          profile['id'] as String: Map<String, dynamic>.from(profile),
+      };
+      if (!mounted) return;
+      setState(() {
+        _comments = rows.map((row) {
+          final item = Map<String, dynamic>.from(row);
+          item['profile'] = byId[item['user_id']];
+          return item;
+        }).toList();
+        _loading = false;
+      });
+    } catch (error) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _send() async {
+    final body = _controller.text.trim();
+    if (body.isEmpty || _sending) return;
+    setState(() => _sending = true);
+    try {
+      await ReelWatchService.createComment(
+        sessionId: widget.sessionId,
+        postId: widget.postId,
+        body: body,
+      );
+      _controller.clear();
+      await _load();
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('ثبت نظر ناموفق بود: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    if (_eventsChannel != null) {
+      unawaited(Supabase.instance.client.removeChannel(_eventsChannel!));
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: MediaQuery.of(context).size.height * .76,
+    child: Column(children: [
+      const Padding(
+        padding: EdgeInsets.all(16),
+        child: Text('نظرات ریلز',
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+      ),
+      Expanded(child: _loading
+        ? const Center(child: CircularProgressIndicator())
+        : _comments.isEmpty
+          ? const Center(child: Text('هنوز نظری ثبت نشده است.'))
+          : ListView.builder(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              itemCount: _comments.length,
+              itemBuilder: (context, index) {
+                final comment = _comments[index];
+                final profile = comment['profile'] as Map<String, dynamic>?;
+                final uid = Supabase.instance.client.auth.currentUser?.id;
+                final author = comment['user_id'] == uid
+                    ? 'شما'
+                    : (profile?['display_name'] as String?)?.trim().isNotEmpty == true
+                        ? (profile!['display_name'] as String)
+                        : '@${profile?['username'] ?? 'کاربر'}';
+                final viaSession = comment['watch_session_id'] == widget.sessionId;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [
+                        Expanded(child: Text(author,
+                          style: const TextStyle(fontWeight: FontWeight.w800))),
+                        if (viaSession)
+                          const Text('از تماشای دونفره',
+                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
+                      ]),
+                      const SizedBox(height: 5),
+                      Text(comment['body'] as String? ?? ''),
+                    ]),
+                  ),
+                );
+              },
+            )),
+      SafeArea(top: false, child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+        child: Row(children: [
+          Expanded(child: TextField(
+            controller: _controller,
+            minLines: 1,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              hintText: 'نظر خود را بنویسید…',
+              border: OutlineInputBorder(),
+            ),
+            onSubmitted: (_) => _send(),
+          )),
+          const SizedBox(width: 8),
+          IconButton.filled(
+            onPressed: _sending ? null : _send,
+            icon: const Icon(Icons.send_rounded),
+          ),
         ]),
       )),
     ]),
