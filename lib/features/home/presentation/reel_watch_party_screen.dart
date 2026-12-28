@@ -241,12 +241,16 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
           final target = _reels.indexWhere((r) => r['id'] == postId);
           if (target >= 0 && target != _index) {
             _applyingRemote = true;
-            setState(() => _index = target);
+            setState(() {
+              _index = target;
+              _liked = false;
+            });
             if (_pageController.hasClients) {
               await _pageController.animateToPage(target,
                 duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
             }
             await _initializeVideo();
+            await _refreshSharedLike();
             _applyingRemote = false;
           }
         }
