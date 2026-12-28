@@ -59,6 +59,7 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _membersCanSendMedia = true;
   bool _hasDraft = false;
   int _chatThemeIndex = 0;
+  final Set<String> _selectedMessageIds = <String>{};
 
   static const List<Color> _chatThemes = [
     Color(0xFF6750A4), Color(0xFF087F8C), Color(0xFF2563EB),
@@ -497,8 +498,14 @@ class _ChatScreenState extends State<ChatScreen> {
       message['is_pinned'] == true && message['deleted_at'] == null).toList();
     return Scaffold(
       appBar: AppBar(
+        leading: _selectedMessageIds.isNotEmpty
+            ? IconButton(onPressed: _clearMessageSelection, icon: const Icon(Icons.close_rounded))
+            : null,
         titleSpacing: 4,
-        title: Material(
+        title: _selectedMessageIds.isNotEmpty
+            ? Text(_selectedMessageIds.length.toString() + ' پیام انتخاب شد',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800))
+            : Material(
           color: Colors.transparent,
           child: InkWell(
             onTap: _conversationKind == 'direct' ? _openPeerProfile : null,
@@ -565,7 +572,22 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ),
         ),
-        actions: [
+        actions: _selectedMessageIds.isNotEmpty
+            ? [
+                IconButton(
+                  tooltip: 'فوروارد چندتایی',
+                  onPressed: _messages.where((m) => _selectedMessageIds.contains(m['id']) &&
+                    m['deleted_at'] == null && m['message_type'] == 'text').isEmpty
+                      ? null : _bulkForwardSelected,
+                  icon: const Icon(Icons.forward_rounded),
+                ),
+                IconButton(
+                  tooltip: 'حذف گروهی',
+                  onPressed: _bulkDeleteSelected,
+                  icon: const Icon(Icons.delete_outline_rounded, color: Colors.red),
+                ),
+              ]
+            : [
           HomaGramSpringPress(child: IconButton(
             tooltip: _t.starredMessages,
             onPressed: _showStarredMessages,
@@ -623,11 +645,16 @@ class _ChatScreenState extends State<ChatScreen> {
                                   margin: const EdgeInsets.only(bottom: 9),
                                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                                   decoration: BoxDecoration(
-                                    color: mine
+                                    color: _selectedMessageIds.contains(message['id'])
+                                        ? _chatAccent.withValues(alpha: .18)
+                                        : mine
                                         ? Color.alphaBlend(_chatAccent.withValues(alpha: .20), colors.surfaceContainerHighest)
                                         : colors.surfaceContainerHighest,
                                     border: Border.all(
-                                      color: mine
+                                      width: _selectedMessageIds.contains(message['id']) ? 2 : 1,
+                                      color: _selectedMessageIds.contains(message['id'])
+                                          ? _chatAccent
+                                          : mine
                                           ? _chatAccent.withValues(alpha: .22)
                                           : colors.outlineVariant.withValues(alpha: .35),
                                     ),
@@ -646,7 +673,11 @@ class _ChatScreenState extends State<ChatScreen> {
                                     ),
                                   ),
                                   child: GestureDetector(
-                                    onLongPress: () => _messageActions(message),
+                                    onLongPress: () => _toggleMessageSelection(message),
+                                    onDoubleTap: () => _messageActions(message),
+                                    onTap: _selectedMessageIds.isNotEmpty
+                                        ? () => _toggleMessageSelection(message)
+                                        : null,
                                     onHorizontalDragEnd: (details) {
                                       final velocity = details.primaryVelocity ?? 0;
                                       if (velocity > 280 && !deleted) {
@@ -2586,6 +2617,93 @@ class _ChatScreenState extends State<ChatScreen> {
           );
         }).toList(),
       ),
+    );
+  }
+
+  void _toggleMessageSelection(Map<String, dynamic> message) {
+    final id = message['id'] as String?;
+    if (id == null || message['deleted_at'] != null) return;
+    setState(() {
+      if (!_selectedMessageIds.add(id)) _selectedMessageIds.remove(id);
+    });
+  }
+
+  void _clearMessageSelection() {
+    if (_selectedMessageIds.isEmpty) return;
+    setState(_selectedMessageIds.clear);
+  }
+
+  Future<void> _bulkDeleteSelected() async {
+    final selected = _messages.where((m) => _selectedMessageIds.contains(m['id'])).toList();
+    final permitted = selected.where((m) {
+      final mine = m['sender_id'] == _myId;
+      return _conversationKind == 'direct' || mine ||
+          _myConversationRole == 'owner' || _myConversationRole == 'admin';
+    }).toList();
+    if (permitted.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('حذف پیام‌های انتخاب‌شده'),
+        content: Text('آیا از حذف ' + permitted.length.toString() + ' پیام برای همه مطمئن هستید؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(_t.cancel)),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true),
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            child: Text(_t.delete)),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final ids = permitted.map((m) => m['id'] as String).toList();
+    _clearMessageSelection();
+    var deleted = 0;
+    for (final id in ids) {
+      try { await MessagingService.deleteMessage(id); deleted++; } catch (_) {}
+    }
+    await _refresh();
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(deleted.toString() + ' از ' + ids.length.toString() + ' پیام حذف شد.')),
+    );
+  }
+
+  Future<void> _bulkForwardSelected() async {
+    final selected = _messages.where((m) => _selectedMessageIds.contains(m['id']) &&
+        m['deleted_at'] == null && m['message_type'] == 'text').toList()
+      ..sort((a, b) => (a['created_at'] as String).compareTo(b['created_at'] as String));
+    if (selected.isEmpty) return;
+    final conversations = await MessagingService.loadInbox();
+    if (!mounted) return;
+    final targets = conversations.where((item) => item.id != widget.conversationId).toList();
+    final targetId = await showModalBottomSheet<String>(
+      context: context, showDragHandle: true,
+      builder: (sheetContext) => SafeArea(child: SizedBox(
+        height: MediaQuery.sizeOf(sheetContext).height * .6,
+        child: targets.isEmpty
+          ? const Center(child: Text('گفتگوی دیگری برای فوروارد وجود ندارد.'))
+          : ListView.builder(
+              itemCount: targets.length,
+              itemBuilder: (context, index) {
+                final target = targets[index];
+                return ListTile(
+                  leading: Icon(target.kind == 'group' ? Icons.groups_outlined :
+                    target.kind == 'channel' ? Icons.campaign_outlined : Icons.person_outline),
+                  title: Text(target.title),
+                  onTap: () => Navigator.pop(sheetContext, target.id),
+                );
+              },
+            ),
+      )),
+    );
+    if (targetId == null || !mounted) return;
+    final ids = selected.map((m) => m['id'] as String).toList();
+    _clearMessageSelection();
+    var forwarded = 0;
+    for (final id in ids) {
+      try { await MessagingService.forwardTextMessage(id, targetId); forwarded++; } catch (_) {}
+    }
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(forwarded.toString() + ' از ' + ids.length.toString() + ' پیام فوروارد شد.')),
     );
   }
 
