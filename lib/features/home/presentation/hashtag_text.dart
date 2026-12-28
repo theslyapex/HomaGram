@@ -42,7 +42,7 @@ class _HashtagTextState extends State<HashtagText> {
     _recognizers.clear();
 
     final spans = <TextSpan>[];
-    final pattern = RegExp(r'(?<![\\p{L}\\p{N}_])#[\\p{L}\\p{N}_]{2,}', unicode: true);
+    final pattern = RegExp(r'(?<![\p{L}\p{N}_])#[\p{L}\p{N}_]{2,}', unicode: true);
     var cursor = 0;
     for (final match in pattern.allMatches(widget.text)) {
       if (match.start > cursor) {
