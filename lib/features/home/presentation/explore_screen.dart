@@ -918,6 +918,7 @@ class _ExploreFollowSuggestionsSheetState extends State<_ExploreFollowSuggestion
   bool _loading = true;
   String? _error;
   String? _busyId;
+  int _filter = 0;
 
   @override
   void initState() {
@@ -946,6 +947,8 @@ class _ExploreFollowSuggestionsSheetState extends State<_ExploreFollowSuggestion
 
       final followerCounts = <String, int>{};
       final activityCounts = <String, int>{};
+      final mutualConnectionCounts = <String, int>{};
+      final commonInterestCounts = <String, int>{};
       if (ids.isNotEmpty) {
         final edges = await client.from('user_follows')
             .select('following_id').inFilter('following_id', ids);
@@ -953,15 +956,38 @@ class _ExploreFollowSuggestionsSheetState extends State<_ExploreFollowSuggestion
           final id = edge['following_id'] as String;
           followerCounts[id] = (followerCounts[id] ?? 0) + 1;
         }
+        if (followedIds.isNotEmpty) {
+          final sharedEdges = await client.from('user_follows')
+              .select('following_id')
+              .inFilter('follower_id', followedIds.toList())
+              .inFilter('following_id', ids)
+              .limit(3000);
+          for (final edge in sharedEdges) {
+            final id = edge['following_id'] as String;
+            mutualConnectionCounts[id] = (mutualConnectionCounts[id] ?? 0) + 1;
+          }
+        }
         final since = DateTime.now().toUtc().subtract(const Duration(days: 30));
         final recentPosts = await client.from('posts')
-            .select('author_id').inFilter('author_id', ids)
+            .select('author_id,caption').inFilter('author_id', ids)
             .gte('created_at', since.toIso8601String())
-            .eq('is_public', true)
-            .limit(2000);
+            .eq('is_public', true).limit(2000);
+        final myPosts = await client.from('posts')
+            .select('caption').eq('author_id', me)
+            .gte('created_at', since.toIso8601String())
+            .eq('is_public', true).limit(300);
+        final tagPattern = RegExp(r'#[\p{L}\p{N}_]{2,}', unicode: true);
+        final myTags = <String>{};
+        for (final post in myPosts) {
+          final caption = post['caption'] as String? ?? '';
+          myTags.addAll(tagPattern.allMatches(caption).map((m) => m.group(0)!.toLowerCase()));
+        }
         for (final post in recentPosts) {
           final id = post['author_id'] as String;
           activityCounts[id] = (activityCounts[id] ?? 0) + 1;
+          final caption = post['caption'] as String? ?? '';
+          final tags = tagPattern.allMatches(caption).map((m) => m.group(0)!.toLowerCase()).toSet();
+          commonInterestCounts[id] = (commonInterestCounts[id] ?? 0) + tags.intersection(myTags).length;
         }
       }
 
@@ -969,6 +995,8 @@ class _ExploreFollowSuggestionsSheetState extends State<_ExploreFollowSuggestion
         final id = user['id'] as String;
         user['follower_count'] = followerCounts[id] ?? 0;
         user['activity_count'] = activityCounts[id] ?? 0;
+        user['mutual_connection_count'] = mutualConnectionCounts[id] ?? 0;
+        user['common_interest_count'] = commonInterestCounts[id] ?? 0;
         final path = user['avatar_path'] as String?;
         if (path == null || path.isEmpty) return;
         try {
@@ -979,12 +1007,14 @@ class _ExploreFollowSuggestionsSheetState extends State<_ExploreFollowSuggestion
       }));
 
       candidates.sort((a, b) {
-        final scoreA = (a['is_verified'] == true ? 1000000000 : 0) +
-            ((a['follower_count'] as int) * 100) +
-            ((a['activity_count'] as int) * 1000);
-        final scoreB = (b['is_verified'] == true ? 1000000000 : 0) +
-            ((b['follower_count'] as int) * 100) +
-            ((b['activity_count'] as int) * 1000);
+        final scoreA = ((a['mutual_connection_count'] as int) * 100000) +
+            ((a['common_interest_count'] as int) * 12000) +
+            ((a['is_verified'] == true ? 1 : 0) * 1000) +
+            ((a['activity_count'] as int) * 100);
+        final scoreB = ((b['mutual_connection_count'] as int) * 100000) +
+            ((b['common_interest_count'] as int) * 12000) +
+            ((b['is_verified'] == true ? 1 : 0) * 1000) +
+            ((b['activity_count'] as int) * 100);
         return scoreB.compareTo(scoreA);
       });
       if (!mounted) return;
@@ -1000,6 +1030,59 @@ class _ExploreFollowSuggestionsSheetState extends State<_ExploreFollowSuggestion
       if (mounted) setState(() { _loading = false; _error = 'دریافت پیشنهادها با مشکل مواجه شد.'; });
     }
   }
+
+  List<Map<String, dynamic>> get _filteredUsers {
+    final users = _users.where((user) {
+      if (_filter == 1) return (user['mutual_connection_count'] as int? ?? 0) > 0;
+      if (_filter == 2) return (user['common_interest_count'] as int? ?? 0) > 0;
+      return true;
+    }).toList();
+    users.sort((a, b) {
+      final key = _filter == 1 ? 'mutual_connection_count'
+          : _filter == 2 ? 'common_interest_count' : 'activity_count';
+      return ((b[key] as int?) ?? 0).compareTo((a[key] as int?) ?? 0);
+    });
+    return users;
+  }
+
+  Widget _suggestionFilterChip(String label, int value, IconData icon) {
+    final selected = _filter == value;
+    return Expanded(child: InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => setState(() => _filter = value),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? HomaGramTheme.turquoise.withValues(alpha: .16)
+              : Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: .55),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: selected ? HomaGramTheme.turquoise
+              : Theme.of(context).dividerColor.withValues(alpha: .25)),
+        ),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(icon, size: 15, color: selected ? HomaGramTheme.turquoise : null),
+          const SizedBox(width: 4),
+          Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 10, fontWeight: selected ? FontWeight.w900 : FontWeight.w600))),
+        ]),
+      ),
+    ));
+  }
+
+  Widget _reasonPill(IconData icon, String label) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+    decoration: BoxDecoration(
+      color: HomaGramTheme.turquoise.withValues(alpha: .10),
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(icon, size: 11, color: HomaGramTheme.turquoise),
+      const SizedBox(width: 3),
+      Text(label, style: const TextStyle(fontSize: 9, color: HomaGramTheme.turquoise,
+        fontWeight: FontWeight.w700)),
+    ]),
+  );
 
   Future<void> _follow(String userId) async {
     if (_busyId != null) return;
@@ -1075,6 +1158,16 @@ class _ExploreFollowSuggestionsSheetState extends State<_ExploreFollowSuggestion
             )),
           ]),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+          child: Row(children: [
+            _suggestionFilterChip('هوشمند', 0, Icons.auto_awesome_rounded),
+            const SizedBox(width: 7),
+            _suggestionFilterChip('ارتباطات مشترک', 1, Icons.people_alt_outlined),
+            const SizedBox(width: 7),
+            _suggestionFilterChip('علایق مشترک', 2, Icons.interests_outlined),
+          ]),
+        ),
         Expanded(
           child: _loading
               ? const Center(child: CircularProgressIndicator())
@@ -1097,12 +1190,14 @@ class _ExploreFollowSuggestionsSheetState extends State<_ExploreFollowSuggestion
                             Text('بعداً دوباره سر بزنید.', style: TextStyle(color: Color(0xFF8490A4))),
                           ]),
                         ))
-                      : ListView.separated(
+                      : _filteredUsers.isEmpty
+                          ? const Center(child: Text('برای این فیلتر هنوز پیشنهادی پیدا نشد.'))
+                          : ListView.separated(
                           padding: const EdgeInsets.fromLTRB(16, 2, 16, 24),
-                          itemCount: _users.length,
+                          itemCount: _filteredUsers.length,
                           separatorBuilder: (_, __) => const SizedBox(height: 10),
                           itemBuilder: (context, index) {
-                            final user = _users[index];
+                            final user = _filteredUsers[index];
                             final id = user['id'] as String;
                             final name = (user['display_name'] as String?)?.trim();
                             final username = user['username'] as String? ?? '';
@@ -1149,11 +1244,17 @@ class _ExploreFollowSuggestionsSheetState extends State<_ExploreFollowSuggestion
                                         Text('@$username', textDirection: TextDirection.ltr,
                                           style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant)),
                                         const SizedBox(height: 5),
-                                        Wrap(spacing: 10, children: [
+                                        Wrap(spacing: 7, runSpacing: 4, children: [
                                           Text('$followers دنبال‌کننده',
                                             style: TextStyle(fontSize: 10, color: colors.onSurfaceVariant)),
                                           Text('$activity فعالیت اخیر',
                                             style: TextStyle(fontSize: 10, color: colors.onSurfaceVariant)),
+                                          if ((user['mutual_connection_count'] as int? ?? 0) > 0)
+                                            _reasonPill(Icons.people_alt_outlined,
+                                              '${user['mutual_connection_count']} ارتباط مشترک'),
+                                          if ((user['common_interest_count'] as int? ?? 0) > 0)
+                                            _reasonPill(Icons.interests_outlined,
+                                              '${user['common_interest_count']} هشتگ مشترک'),
                                         ]),
                                       ],
                                     )),
