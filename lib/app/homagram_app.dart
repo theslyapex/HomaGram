@@ -70,6 +70,11 @@ class _HomaGramAppState extends State<HomaGramApp> with WidgetsBindingObserver {
     _syncPresence();
     _syncPushRegistration();
     _syncTheme();
+    PushNotificationService.setNotificationTapHandler((_) {
+      if (AuthService.client.auth.currentSession != null) {
+        _openNotificationsInbox();
+      }
+    });
     _linkSubscription = _appLinks.uriLinkStream.listen(_handleUri);
     _appLinks.getInitialLink().then(_handleUri).catchError((_) {});
 
@@ -280,55 +285,11 @@ class _HomaGramAppState extends State<HomaGramApp> with WidgetsBindingObserver {
     _setPresence(state == AppLifecycleState.resumed);
   }
 
-  String _localizedPushBody(RemoteMessage message) {
-    final actor = (message.data['actor_name'] ??
-            message.data['display_name'] ??
-            message.data['sender_name'] ??
-            '')
-        .toString()
-        .trim();
-    final localized = switch (message.data['type']?.toString() ?? '') {
-      'follow' => _t.notificationFollowedYou,
-      'post_like' => _t.notificationLikedPost,
-      'post_comment' => _t.notificationCommentedPost,
-      'comment_reply' => _t.notificationRepliedComment,
-      'post_repost' => _t.notificationRepostedPost,
-      'story_reaction' => _t.notificationReactedStory,
-      'story_mention' => _t.notificationMentionedStory,
-      'message_new' => _t.notificationSentMessage,
-      'support_message' => _t.notificationSupportRequest,
-      'support_reply' => _t.notificationSupportReply,
-      'moderation_notice' => _t.notificationModerationNotice,
-      'report_reviewed' => _t.notificationReportReviewed,
-      _ => null,
-    };
-    if (localized != null) {
-      return actor.isEmpty ? localized : '$actor $localized';
-    }
-    final body = message.notification?.body?.trim();
-    return body == null || body.isEmpty
-        ? _t.newNotificationInHomagram
-        : body;
-  }
-
   void _showForegroundPush(RemoteMessage message) {
     if (AuthService.client.auth.currentSession == null) return;
-    final context = homagramNavigatorKey.currentContext;
-    if (context == null) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger == null) return;
-
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(_localizedPushBody(message)),
-        duration: const Duration(seconds: 5),
-        action: SnackBarAction(
-          label: _t.viewNotification,
-          onPressed: () => _handlePushOpen(message),
-        ),
-      ),
-    );
+    PushNotificationService.showForeground(message).catchError((error) {
+      debugPrint('Foreground notification display failed: $error');
+    });
   }
 
   void _openNotificationsInbox() {
@@ -375,6 +336,7 @@ class _HomaGramAppState extends State<HomaGramApp> with WidgetsBindingObserver {
       'post_repost',
       'story_reaction',
       'message_new',
+      'official_announcement',
     };
     if (inboxTypes.contains(type)) _openNotificationsInbox();
   }
