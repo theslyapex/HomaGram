@@ -50,7 +50,7 @@ create table if not exists public.reel_watch_session_events (
   client_event_id uuid not null,
   actor_id uuid not null references auth.users(id) on delete cascade,
   event_type text not null check (event_type in
-    ('next','previous','play','pause','seek','shared_like','member_left','session_ended')),
+    ('next','previous','play','pause','seek','shared_like','reaction','member_left','session_ended')),
   post_id uuid references public.posts(id) on delete set null,
   payload jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
@@ -487,6 +487,48 @@ begin
 end;
 $$;
 
+create or replace function private.send_reel_watch_reaction(
+  p_session_id uuid,
+  p_emoji text
+)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  v_uid uuid := auth.uid();
+  v_session public.reel_watch_sessions%rowtype;
+  v_sequence bigint;
+begin
+  if v_uid is null then raise exception 'Authentication required'; end if;
+  if p_emoji not in ('❤️','😂','🔥','😮','👏','🥰') then
+    raise exception 'Unsupported reaction';
+  end if;
+  select * into v_session from public.reel_watch_sessions
+    where id = p_session_id for update;
+  if not found or v_session.status <> 'active'
+     or not private.is_reel_watch_member(p_session_id)
+     or v_session.expires_at <= now()
+  then raise exception 'Active watch session required'; end if;
+
+  update public.reel_watch_sessions
+    set event_sequence = event_sequence + 1,
+        last_activity_at = now(),
+        expires_at = now() + interval '2 hours'
+    where id = p_session_id
+    returning event_sequence into v_sequence;
+
+  insert into public.reel_watch_session_events
+    (session_id, event_sequence, client_event_id, actor_id, event_type, post_id, payload)
+  values (
+    p_session_id, v_sequence, gen_random_uuid(), v_uid, 'reaction',
+    v_session.current_post_id, jsonb_build_object('emoji', p_emoji)
+  );
+  return v_sequence;
+end;
+$;
+
 create or replace function private.end_reel_watch_session(
   p_session_id uuid,
   p_reason text default 'left'
@@ -596,6 +638,12 @@ create or replace function public.create_reel_watch_shared_like(p_session_id uui
 returns boolean language sql security invoker set search_path = ''
 as $$ select private.create_reel_watch_shared_like(p_session_id, p_post_id); $$;
 
+create or replace function public.send_reel_watch_reaction(
+  p_session_id uuid, p_emoji text
+)
+returns bigint language sql security invoker set search_path = ''
+as $ select private.send_reel_watch_reaction(p_session_id, p_emoji); $;
+
 create or replace function public.end_reel_watch_session(p_session_id uuid, p_reason text default 'left')
 returns void language sql security invoker set search_path = ''
 as $$ select private.end_reel_watch_session(p_session_id, p_reason); $$;
@@ -606,23 +654,27 @@ revoke all on function private.respond_reel_watch_invite(uuid, boolean) from pub
 revoke all on function private.set_reel_watch_state(uuid, uuid, text, uuid, bigint) from public, anon;
 revoke all on function private.create_reel_watch_shared_like(uuid, uuid) from public, anon;
 revoke all on function private.end_reel_watch_session(uuid, text) from public, anon;
+revoke all on function private.send_reel_watch_reaction(uuid, text) from public, anon;
 grant execute on function private.create_reel_watch_invite(uuid) to authenticated;
 grant execute on function private.accept_reel_watch_invite(uuid) to authenticated;
 grant execute on function private.respond_reel_watch_invite(uuid, boolean) to authenticated;
 grant execute on function private.set_reel_watch_state(uuid, uuid, text, uuid, bigint) to authenticated;
 grant execute on function private.create_reel_watch_shared_like(uuid, uuid) to authenticated;
 grant execute on function private.end_reel_watch_session(uuid, text) to authenticated;
+grant execute on function private.send_reel_watch_reaction(uuid, text) to authenticated;
 
 revoke all on function public.create_reel_watch_invite(uuid) from public, anon;
 revoke all on function public.respond_reel_watch_invite(uuid, boolean) from public, anon;
 revoke all on function public.set_reel_watch_state(uuid, uuid, text, uuid, bigint) from public, anon;
 revoke all on function public.create_reel_watch_shared_like(uuid, uuid) from public, anon;
 revoke all on function public.end_reel_watch_session(uuid, text) from public, anon;
+revoke all on function public.send_reel_watch_reaction(uuid, text) from public, anon;
 grant execute on function public.create_reel_watch_invite(uuid) to authenticated;
 grant execute on function public.respond_reel_watch_invite(uuid, boolean) to authenticated;
 grant execute on function public.set_reel_watch_state(uuid, uuid, text, uuid, bigint) to authenticated;
 grant execute on function public.create_reel_watch_shared_like(uuid, uuid) to authenticated;
 grant execute on function public.end_reel_watch_session(uuid, text) to authenticated;
+grant execute on function public.send_reel_watch_reaction(uuid, text) to authenticated;
 
 do $$
 begin
