@@ -21,6 +21,9 @@ class OfficialAnnouncementService {
   }) async {
     final userId = _client.auth.currentUser?.id;
     if (userId == null) throw StateError('Authentication required');
+    if (scheduledAt != null && !scheduledAt.isAfter(DateTime.now())) {
+      throw ArgumentError('Scheduled publication must be in the future');
+    }
     await _client.from('official_announcements').insert({
       'title': title.trim(),
       'body': body.trim(),
@@ -34,10 +37,13 @@ class OfficialAnnouncementService {
   }
 
   static Future<void> cancelScheduled(String id) async {
-    await _client.from('official_announcements').update({
+    final updated = await _client.from('official_announcements').update({
       'status': 'cancelled',
       'updated_at': DateTime.now().toUtc().toIso8601String(),
-    }).eq('id', id).eq('status', 'scheduled');
+    }).eq('id', id).eq('status', 'scheduled').select('id').maybeSingle();
+    if (updated == null) {
+      throw StateError('This announcement is no longer scheduled');
+    }
   }
 
   static Future<Map<String, dynamic>> publish(String id) async {
