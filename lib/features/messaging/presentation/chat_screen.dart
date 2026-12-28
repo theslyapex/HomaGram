@@ -137,6 +137,15 @@ class _ChatScreenState extends State<ChatScreen> {
 
   String get _myId => Supabase.instance.client.auth.currentUser!.id;
 
+  String _messageSendError(Object error, String fallback) {
+    final match = RegExp(r'SLOW_MODE_ACTIVE:(\\d+)').firstMatch(error.toString());
+    if (match != null) {
+      final seconds = int.tryParse(match.group(1) ?? '');
+      if (seconds != null) return _t.slowModeWaitMessage(seconds);
+    }
+    return fallback;
+  }
+
   bool _canSendUnderSlowMode() {
     if (_conversationKind != 'group' || _myConversationRole != 'member' ||
         _slowModeSeconds <= 0) return true;
@@ -381,7 +390,7 @@ class _ChatScreenState extends State<ChatScreen> {
         debugPrint('Chat file picker/send failed: $error');
         debugPrintStack(stackTrace: stackTrace);
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(_t.fileSendFailed)),
+          SnackBar(content: Text(_messageSendError(error, _t.fileSendFailed))),
         );
       } finally {
         if (mounted) setState(() => _sending = false);
@@ -414,9 +423,9 @@ class _ChatScreenState extends State<ChatScreen> {
         viewOnce: choice == 'timed_image',
       );
       await _refresh();
-    } catch (_) {
+    } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_t.mediaSendFailed)),
+        SnackBar(content: Text(_messageSendError(error, _t.mediaSendFailed))),
       );
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -458,11 +467,11 @@ class _ChatScreenState extends State<ChatScreen> {
       );
       if (mounted) setState(() { _replyToId = null; _replyToBody = null; });
       await _refresh();
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         _controller.text = text;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(_t.messageSendFailed)),
+          SnackBar(content: Text(_messageSendError(error, _t.messageSendFailed))),
         );
       }
     } finally {
