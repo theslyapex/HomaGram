@@ -40,6 +40,7 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
   String? _lastCreatedAt;
   Timer? _positionTimer;
   String? _error;
+  String? _videoError;
   int _lastSequence = -1;
   Map<String, dynamic>? get _current =>
       _reels.isEmpty || _index >= _reels.length ? null : _reels[_index];
@@ -160,20 +161,34 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
     final old = _video;
     _video = null;
     if (old != null) await old.dispose();
-    final url = reel['media_url'] as String?;
-    if (url == null) return;
+    String? url = reel['media_url'] as String?;
+    try {
+      final path = reel['media_path'] as String?;
+      if (path != null && path.isNotEmpty) {
+        // Refresh signed URLs on every player initialization so expired links
+        // do not strand an otherwise healthy watch session.
+        url = await _client.storage.from('post-media').createSignedUrl(path, 3600);
+        reel['media_url'] = url;
+      }
+    } catch (_) {}
+    if (url == null || url.isEmpty) {
+      if (mounted) setState(() => _videoError = 'دریافت نشانی پخش این ریلز ممکن نشد.');
+      return;
+    }
     final controller = VideoPlayerController.networkUrl(Uri.parse(url));
     _video = controller;
     try {
       await controller.initialize().timeout(const Duration(seconds: 25));
       await controller.setLooping(true);
-      if (mounted && identical(_video, controller)) setState(() {});
+      if (mounted && identical(_video, controller)) {
+        setState(() => _videoError = null);
+      }
       final session = _session;
       if (session != null) await _syncPlayback(session);
     } catch (_) {
       await controller.dispose();
       if (identical(_video, controller)) _video = null;
-      if (mounted) setState(() => _error = 'پخش این ریلز ممکن نشد.');
+      if (mounted) setState(() => _videoError = 'پخش این ریلز ممکن نشد. برای دریافت دوباره و تلاش مجدد بزنید.');
     }
   }
 
@@ -582,7 +597,35 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
             final reel = _reels[index];
             final active = index == _index;
             return Stack(fit: StackFit.expand, children: [
-              if (active && _video?.value.isInitialized == true)
+              if (active && _videoError != null)
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.cloud_off_rounded, color: Colors.white70, size: 42),
+                        const SizedBox(height: 12),
+                        Text(_videoError!, textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.white)),
+                        const SizedBox(height: 14),
+                        FilledButton.icon(
+                          onPressed: _busy ? null : () async {
+                            setState(() { _videoError = null; _busy = true; });
+                            try {
+                              await _initializeVideo();
+                            } finally {
+                              if (mounted) setState(() => _busy = false);
+                            }
+                          },
+                          icon: const Icon(Icons.refresh_rounded),
+                          label: const Text('تلاش مجدد برای پخش'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else if (active && _video?.value.isInitialized == true)
                 FittedBox(
                   fit: BoxFit.contain,
                   child: SizedBox(
