@@ -548,12 +548,66 @@ class _MessagingScreenState extends State<MessagingScreen> {
   }
 
   String _date(DateTime date) {
-    final local = date.toLocal();
-    final now = DateTime.now();
-    if (local.year == now.year && local.month == now.month && local.day == now.day) {
-      return '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+    // HomaGram uses Iran's civil time for conversation timestamps, regardless
+    // of the device's current timezone. Iran currently observes UTC+03:30.
+    final iranTime = date.toUtc().add(const Duration(hours: 3, minutes: 30));
+    final nowUtc = DateTime.now().toUtc();
+    final iranNow = nowUtc.add(const Duration(hours: 3, minutes: 30));
+
+    String twoDigits(int value) => value.toString().padLeft(2, '0');
+    String persianDigits(String value) => value
+        .replaceAll('0', '۰')
+        .replaceAll('1', '۱')
+        .replaceAll('2', '۲')
+        .replaceAll('3', '۳')
+        .replaceAll('4', '۴')
+        .replaceAll('5', '۵')
+        .replaceAll('6', '۶')
+        .replaceAll('7', '۷')
+        .replaceAll('8', '۸')
+        .replaceAll('9', '۹');
+
+    if (iranTime.year == iranNow.year &&
+        iranTime.month == iranNow.month &&
+        iranTime.day == iranNow.day) {
+      return persianDigits('${twoDigits(iranTime.hour)}:${twoDigits(iranTime.minute)}');
     }
-    return '${local.month}/${local.day}';
+
+    // Gregorian to Jalali conversion (valid for modern application dates).
+    const gregorianMonthDays = <int>[31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    final gy = iranTime.year;
+    final gm = iranTime.month;
+    final gd = iranTime.day;
+    final gy2 = gy - 1600;
+    final gm2 = gm - 1;
+    final gd2 = gd - 1;
+    var dayNo = 365 * gy2 +
+        (gy2 + 3) ~/ 4 -
+        (gy2 + 99) ~/ 100 +
+        (gy2 + 399) ~/ 400;
+    for (var i = 0; i < gm2; i++) {
+      dayNo += gregorianMonthDays[i];
+    }
+    final isGregorianLeap = (gy % 4 == 0 && gy % 100 != 0) || gy % 400 == 0;
+    if (gm2 > 1 && isGregorianLeap) dayNo++;
+    dayNo += gd2;
+
+    var jalaliDayNo = dayNo - 79;
+    final cycles = jalaliDayNo ~/ 12053;
+    jalaliDayNo %= 12053;
+    var jy = 979 + 33 * cycles + 4 * (jalaliDayNo ~/ 1461);
+    jalaliDayNo %= 1461;
+    if (jalaliDayNo >= 366) {
+      jy += (jalaliDayNo - 1) ~/ 365;
+      jalaliDayNo = (jalaliDayNo - 1) % 365;
+    }
+    final jm = jalaliDayNo < 186
+        ? 1 + jalaliDayNo ~/ 31
+        : 7 + (jalaliDayNo - 186) ~/ 30;
+    final jd = jalaliDayNo < 186
+        ? 1 + jalaliDayNo % 31
+        : 1 + (jalaliDayNo - 186) % 30;
+    return persianDigits('$jy/${twoDigits(jm)}/${twoDigits(jd)}');
   }
 }
 
