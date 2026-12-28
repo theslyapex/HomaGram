@@ -137,6 +137,17 @@ class ReelWatchService {
     return result == true;
   }
 
+  static Future<int> sendReaction({
+    required String sessionId,
+    required String emoji,
+  }) async {
+    final result = await _client.rpc('send_reel_watch_reaction', params: {
+      'p_session_id': sessionId,
+      'p_emoji': emoji,
+    });
+    return (result as num).toInt();
+  }
+
   static Future<void> leaveSession(String sessionId) async {
     await _client.rpc('end_reel_watch_session', params: {
       'p_session_id': sessionId,
