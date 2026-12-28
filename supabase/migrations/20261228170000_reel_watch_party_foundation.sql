@@ -567,7 +567,7 @@ begin
   end loop;
   return new;
 end;
-$;
+$$;
 
 revoke all on function private.end_reel_watch_sessions_on_block() from public, anon;
 
