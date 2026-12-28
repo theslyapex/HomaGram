@@ -114,3 +114,30 @@ end;
 $$;
 revoke all on function public.admin_publish_official_announcement(uuid) from public, anon;
 grant execute on function public.admin_publish_official_announcement(uuid) to authenticated;
+
+create or replace function public.admin_official_announcement_metrics(p_announcement_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_result jsonb;
+begin
+  if auth.uid() is null or not public.is_current_user_admin() then
+    raise exception 'admin_required' using errcode = '42501';
+  end if;
+  select jsonb_build_object(
+    'recipients', count(*),
+    'read', count(*) filter (where n.is_read = true),
+    'unread', count(*) filter (where n.id is not null and n.is_read = false),
+    'queued', count(*) filter (where d.notification_id is not null)
+  ) into v_result
+  from public.official_announcement_deliveries d
+  left join public.notifications n on n.id = d.notification_id
+  where d.announcement_id = p_announcement_id;
+  return coalesce(v_result, jsonb_build_object('recipients',0,'read',0,'unread',0,'queued',0));
+end;
+$$;
+revoke all on function public.admin_official_announcement_metrics(uuid) from public, anon;
+grant execute on function public.admin_official_announcement_metrics(uuid) to authenticated;
