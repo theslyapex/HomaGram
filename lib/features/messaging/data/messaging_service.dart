@@ -12,6 +12,7 @@ class ConversationPreview {
     required this.updatedAt,
     this.peerUserId,
     this.photoUrl,
+    this.isVerifiedChannel = false,
   });
 
   final String id;
@@ -21,6 +22,7 @@ class ConversationPreview {
   final DateTime updatedAt;
   final String? peerUserId;
   final String? photoUrl;
+  final bool isVerifiedChannel;
 }
 
 class MessagingService {
@@ -71,7 +73,7 @@ class MessagingService {
     ]);
 
     final conversations = results[0] as List;
-    final allMembers = results[1] as List;
+    final allMembers = results[1] as List;\n    final channelIds = conversations.where((row) => row['kind'] == 'channel').map((row) => row['id'] as String).toList();\n    final channelRows = channelIds.isEmpty ? <dynamic>[] : await _client.from('channels').select('conversation_id,is_verified').inFilter('conversation_id', channelIds);\n    final verifiedChannels = {for (final row in channelRows) row['conversation_id'] as String: row['is_verified'] == true};
     final recentMessages = results[2] as List;
 
     final otherUserIds = allMembers
