@@ -297,6 +297,24 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _startReelWatchInvite() async {
     if (_conversationKind != 'direct' || _peerUserId == null) return;
+    try {
+      final active = await ReelWatchService.loadActiveSession(widget.conversationId);
+      if (!mounted) return;
+      if (active != null) {
+        await Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => ReelWatchPartyScreen(
+            sessionId: active.id,
+            conversationId: widget.conversationId,
+          ),
+        ));
+        return;
+      }
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('بررسی نشست فعال ناموفق بود: $error')),
+      );
+      return;
+    }
     final accepted = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -317,12 +335,6 @@ class _ChatScreenState extends State<ChatScreen> {
     if (accepted != true || !mounted) return;
     try {
       final sessionId = await ReelWatchService.createInvite(widget.conversationId);
-      try {
-        await MessagingService.sendTextMessage(
-          widget.conversationId,
-          '🎬 دعوت به تماشای دونفره برای شما ارسال شد. برای پذیرش وارد گفتگو شوید.',
-        );
-      } catch (_) {}
       _watchSessionOpened = false;
       _watchInviteChannel = ReelWatchService.watchSession(
         sessionId: sessionId,
@@ -398,14 +410,6 @@ class _ChatScreenState extends State<ChatScreen> {
         sessionId: invite.id,
         accept: accepted == true,
       );
-      try {
-        await MessagingService.sendTextMessage(
-          widget.conversationId,
-          accepted == true
-            ? '🎬 دعوت تماشای دونفره را پذیرفتم.'
-            : 'دعوت تماشای دونفره را رد کردم.',
-        );
-      } catch (_) {}
       if (accepted == true && mounted) {
         await Navigator.of(context).push(MaterialPageRoute<void>(
           builder: (_) => ReelWatchPartyScreen(
