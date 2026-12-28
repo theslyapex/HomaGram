@@ -460,7 +460,34 @@ class _MessagingScreenState extends State<MessagingScreen> {
                                     padding: const EdgeInsets.only(top: 5),
                                     child: Text(_localizedPreviewText(item.subtitle), maxLines: 1, overflow: TextOverflow.ellipsis),
                                   ),
-                                  trailing: Text(_date(item.updatedAt), style: Theme.of(context).textTheme.labelSmall),
+                                  trailing: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Text(_date(item.updatedAt),
+                                        style: Theme.of(context).textTheme.labelSmall),
+                                      if (item.unreadCount > 0) ...[
+                                        const SizedBox(height: 5),
+                                        Container(
+                                          constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          alignment: Alignment.center,
+                                          decoration: const BoxDecoration(
+                                            color: Color(0xFFE53935),
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: Text(
+                                            item.unreadCount > 99 ? '۹۹+' : item.unreadCount.toString(),
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w900,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
                                   onLongPress: () => _showConversationActions(item),
                                   onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
                                     builder: (_) => ChatScreen(conversationId: item.id, title: item.title),
