@@ -78,6 +78,7 @@ select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001
 select public.create_reel_watch_invite(
   '20000000-0000-4000-8000-000000000001'
 ) as session_id \gset
+select set_config('test.session_id', :'session_id', false);
 
 -- The intended invitee can read the pending invitation; an unrelated user cannot.
 select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', false);
