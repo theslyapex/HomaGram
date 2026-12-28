@@ -13,6 +13,8 @@ import '../../../l10n/generated/app_localizations.dart';
 import '../../auth/data/auth_service.dart';
 import 'create_post_screen.dart';
 import 'feed_screen.dart';
+import 'explore_screen.dart';
+import 'hashtag_text.dart';
 import 'public_profile_screen.dart';
 import '../../../core/utils/persian_date.dart';
 
@@ -704,6 +706,12 @@ class _ReelCardState extends State<_ReelCard> with WidgetsBindingObserver {
     );
   }
 
+  void _openHashtag(String tag) {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => ExploreScreen(initialQuery: tag),
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = _video;
@@ -975,8 +983,9 @@ class _ReelCardState extends State<_ReelCard> with WidgetsBindingObserver {
                     ),
                     if (caption.isNotEmpty) ...[
                       const SizedBox(height: 12),
-                      Text(
-                        caption,
+                      HashtagText(
+                        text: caption,
+                        onTap: _openHashtag,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
