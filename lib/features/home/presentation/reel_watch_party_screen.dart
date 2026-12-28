@@ -165,9 +165,14 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
   void _applyEvent(Map<String, dynamic> event) {
     final sequence = (event['event_sequence'] as num?)?.toInt() ?? 0;
     if (sequence <= _lastSequence) return;
-    // The session row is authoritative; event rows are used to detect gaps.
     if (sequence > _lastSequence + 1) {
       unawaited(_reloadSnapshot());
+      return;
+    }
+    if (event['event_type'] == 'reaction' &&
+        event['actor_id'] != _client.auth.currentUser?.id) {
+      final emoji = (event['payload'] as Map?)?['emoji']?.toString() ?? '✨';
+      if (mounted) _snack('همراه شما واکنش نشان داد $emoji');
     }
   }
 
@@ -298,6 +303,19 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
     final playing = controller.value.isPlaying;
     await _sendState(playing ? 'pause' : 'play',
       positionMs: controller.value.position.inMilliseconds);
+  }
+
+  Future<void> _sendReaction(String emoji) async {
+    if (_sessionEnded) return;
+    try {
+      await ReelWatchService.sendReaction(
+        sessionId: widget.sessionId,
+        emoji: emoji,
+      );
+      if (mounted) _snack('واکنش $emoji ارسال شد.');
+    } catch (error) {
+      if (mounted) _snack('ارسال واکنش ناموفق بود: $error');
+    }
   }
 
   Future<void> _likeTogether() async {
@@ -479,7 +497,14 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
                     icon: Icon(_liked ? Icons.favorite : Icons.favorite_border,
                       color: _liked ? Colors.redAccent : Colors.white, size: 32)),
                   const Text('لایک مشترک', style: TextStyle(color: Colors.white, fontSize: 10)),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 8),
+                  for (final emoji in const ['❤️', '😂', '🔥', '😮', '👏'])
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _sendReaction(emoji),
+                      icon: Text(emoji, style: const TextStyle(fontSize: 21)),
+                    ),
+                  const SizedBox(height: 8),
                   IconButton(onPressed: _togglePlayback,
                     icon: Icon(_video?.value.isPlaying == true
                       ? Icons.pause_circle_outline : Icons.play_circle_outline,
