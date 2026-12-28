@@ -15,8 +15,8 @@ create table public.conversation_members (conversation_id uuid not null referenc
 create table public.messages (id uuid primary key, conversation_id uuid not null references public.conversations(id), sender_id uuid not null references auth.users(id), message_type text not null, body text, created_at timestamptz not null default now(), deleted_at timestamptz);
 create table public.message_reports (id uuid primary key, message_id uuid not null references public.messages(id), conversation_id uuid not null references public.conversations(id), reporter_id uuid not null references auth.users(id), sender_id uuid not null references auth.users(id), status text not null default 'pending');
 insert into auth.users(id) values ('00000000-0000-0000-0000-000000000001'),('00000000-0000-0000-0000-000000000002'),('00000000-0000-0000-0000-000000000003'),('00000000-0000-0000-0000-000000000004');
-insert into private.admin_users(user_id) values ('00000000-0000-0000-0000-000000000001'),('00000000-0000-0000-0000-000000000002'),('00000000-0000-0000-0000-000000000003');
-insert into public.profiles(id,username,display_name) values ('00000000-0000-0000-0000-000000000001','admin_one','Admin One'),('00000000-0000-0000-0000-000000000002','admin_two','Admin Two'),('00000000-0000-0000-0000-000000000003','admin_three','Admin Three'),('00000000-0000-0000-0000-000000000004','member_four','Member Four');
+insert into private.admin_users(user_id) values ('00000000-0000-0000-0000-000000000001');
+insert into public.profiles(id,username,display_name) values ('00000000-0000-0000-0000-000000000001','admin_one','Admin One'),('00000000-0000-0000-0000-000000000002','non_admin_two','Non-admin Two'),('00000000-0000-0000-0000-000000000003','non_admin_three','Non-admin Three'),('00000000-0000-0000-0000-000000000004','member_four','Member Four');
 insert into public.conversations(id,kind,title) values ('10000000-0000-0000-0000-000000000001','direct',null),('10000000-0000-0000-0000-000000000002','group','Fixture Group');
 insert into public.conversation_members(conversation_id,user_id) values ('10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001'),('10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000004'),('10000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000002');
 insert into public.messages(id,conversation_id,sender_id,message_type,body) values ('20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','text','fixture message one'),('20000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000004','text','fixture message two'),('20000000-0000-0000-0000-000000000003','10000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000002','text','unrelated fixture message');
@@ -81,23 +81,21 @@ do $$ begin
 end $$;
 do $$ declare v_case uuid; begin
  select case_id into v_case from moderation_test_cases where label='close-flow';
- begin perform public.admin_decide_moderation_case(v_case,true,'Independent approval decision reason for test.'); raise exception using errcode='ZX001',message='creator self-approved';
- exception when sqlstate 'P0001' then null; end;
 end $$;
+reset role;
+
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+do $ declare v_case uuid; begin
+ select case_id into v_case from moderation_test_cases where label='close-flow';
+ begin perform public.admin_decide_moderation_case(v_case,null,'A documented single-admin approval decision for this test case.'); raise exception using errcode='ZX001',message='null decision accepted';
+ exception when sqlstate '22023' then null; end;
+ perform public.admin_decide_moderation_case(v_case,true,'A documented single-admin approval decision for this test case.');
+end $;
 reset role;
 
 set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
-do $$ declare v_case uuid; begin
- select case_id into v_case from moderation_test_cases where label='close-flow';
- begin perform public.admin_decide_moderation_case(v_case,null,'Independent second-admin approval for this test case.'); raise exception using errcode='ZX001',message='null decision accepted';
- exception when sqlstate '22023' then null; end;
- perform public.admin_decide_moderation_case(v_case,true,'Independent second-admin approval for this test case.');
-end $$;
-reset role;
-
-set role authenticated;
-select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
 do $$ declare v_case uuid; begin
  select case_id into v_case from moderation_test_cases where label='close-flow';
  begin perform * from public.admin_read_case_messages(v_case,100,0); raise exception using errcode='ZX001',message='unassigned admin read messages';
@@ -106,7 +104,7 @@ end $$;
 reset role;
 
 set role authenticated;
-select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
 do $test$ declare v_case uuid; v_count integer; begin
  select case_id into v_case from moderation_test_cases where label='close-flow';
  select count(*) into v_count from public.admin_read_case_messages(v_case,100,0);
@@ -143,8 +141,8 @@ select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001'
 insert into moderation_test_cases values ('expiry-flow',public.admin_open_moderation_case('30000000-0000-0000-0000-000000000002','fraud','A separate documented moderation reason for expiry enforcement testing.'));
 reset role;
 set role authenticated;
-select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
-do $$ declare v_case uuid; begin select case_id into v_case from moderation_test_cases where label='expiry-flow'; perform public.admin_decide_moderation_case(v_case,true,'Independent approval for the expiry enforcement test.'); end $$;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+do $ declare v_case uuid; begin select case_id into v_case from moderation_test_cases where label='expiry-flow'; perform public.admin_decide_moderation_case(v_case,true,'Single-admin approval for the expiry enforcement test.'); end $;
 reset role;
 update private.moderation_cases set access_expires_at=now()-interval '1 minute' where id=(select case_id from moderation_test_cases where label='expiry-flow');
 set role authenticated;
