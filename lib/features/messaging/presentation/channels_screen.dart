@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:homagram/app/presentation/homagram_branding.dart';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter/services.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../data/messaging_service.dart';
@@ -557,7 +558,7 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
                   icon: _loadingMore
                       ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                       : const Icon(Icons.expand_more_rounded),
-                  label: Text(_loadingMore ? _t.loading : 'نمایش بیشتر'),
+                  label: Text(_loadingMore ? 'در حال بارگذاری' : 'نمایش بیشتر'),
                 ),
               ),
             ),
