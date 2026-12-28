@@ -447,46 +447,70 @@ class _MessagingScreenState extends State<MessagingScreen> {
                                           )
                                         : null,
                                   ),
-                                  title: Row(mainAxisSize: MainAxisSize.min, children: [
-                                    Flexible(child: Text(_localizedPreviewText(item.title), maxLines: 1, overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontWeight: FontWeight.w800))),
-                                    const SizedBox(width: 4),
-                                    if (item.kind == 'channel')
-                                      HomaGramChannelVerifiedBadge(isVerified: item.isVerifiedChannel)
-                                    else
-                                      HomaGramVerifiedBadge(userId: item.peerUserId),
-                                  ]),
+                                  title: Row(
+                                    mainAxisSize: MainAxisSize.max,
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          _localizedPreviewText(item.title),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(fontWeight: FontWeight.w800),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      if (item.kind == 'channel')
+                                        HomaGramChannelVerifiedBadge(isVerified: item.isVerifiedChannel)
+                                      else
+                                        HomaGramVerifiedBadge(userId: item.peerUserId),
+                                    ],
+                                  ),
                                   subtitle: Padding(
                                     padding: const EdgeInsets.only(top: 5),
-                                    child: Text(_localizedPreviewText(item.subtitle), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                    child: Text(
+                                      _localizedPreviewText(item.subtitle),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
-                                  trailing: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment: CrossAxisAlignment.end,
-                                    children: [
-                                      Text(_date(item.updatedAt),
-                                        style: Theme.of(context).textTheme.labelSmall),
-                                      if (item.unreadCount > 0) ...[
-                                        const SizedBox(height: 5),
-                                        Container(
-                                          constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                          alignment: Alignment.center,
-                                          decoration: const BoxDecoration(
-                                            color: Color(0xFFE53935),
-                                            shape: BoxShape.circle,
-                                          ),
+                                  trailing: SizedBox(
+                                    width: 58,
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Align(
+                                          alignment: Alignment.centerLeft,
                                           child: Text(
-                                            item.unreadCount > 99 ? '۹۹+' : item.unreadCount.toString(),
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w900,
-                                            ),
+                                            _date(item.updatedAt),
+                                            textAlign: TextAlign.left,
+                                            style: Theme.of(context).textTheme.labelSmall,
                                           ),
                                         ),
+                                        if (item.unreadCount > 0) ...[
+                                          const SizedBox(height: 5),
+                                          Align(
+                                            alignment: Alignment.centerLeft,
+                                            child: Container(
+                                              constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                              alignment: Alignment.center,
+                                              decoration: const BoxDecoration(
+                                                color: Color(0xFFE53935),
+                                                shape: BoxShape.circle,
+                                              ),
+                                              child: Text(
+                                                item.unreadCount > 99 ? '۹۹+' : item.unreadCount.toString(),
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w900,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ],
-                                    ],
+                                    ),
                                   ),
                                   onLongPress: () => _showConversationActions(item),
                                   onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
