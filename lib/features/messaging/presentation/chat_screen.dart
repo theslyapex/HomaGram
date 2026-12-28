@@ -536,6 +536,9 @@ class _ChatScreenState extends State<ChatScreen> {
       case 'csv': return 'text/csv';
       case 'txt': return 'text/plain';
       case 'zip': return 'application/zip';
+      case 'mp3': return 'audio/mpeg';
+      case 'm4a': return 'audio/mp4';
+      case 'aac': return 'audio/aac';
       default: return 'application/octet-stream';
     }
   }
@@ -599,6 +602,57 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  Future<String?> _requestMediaCaption({
+    required String fileName,
+    required String mediaKind,
+  }) async {
+    final controller = TextEditingController();
+    final caption = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('افزودن کپشن یا توضیحات'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              const Icon(Icons.attach_file_rounded, size: 18),
+              const SizedBox(width: 8),
+              Expanded(child: Text(fileName, maxLines: 2, overflow: TextOverflow.ellipsis)),
+            ]),
+            const SizedBox(height: 14),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              minLines: 2,
+              maxLines: 5,
+              maxLength: 2000,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                hintText: 'توضیحات فایل را بنویسید (اختیاری)...',
+                border: OutlineInputBorder(),
+                alignLabelWithHint: true,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, ''),
+            child: const Text('بدون کپشن'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
+            icon: const Icon(Icons.send_rounded, size: 17),
+            label: const Text('ارسال'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    return caption;
+  }
+
   Future<void> _pickMedia() async {
     if (!_canSendMedia || !_canSendUnderSlowMode()) return;
     final choice = await showModalBottomSheet<String>(
@@ -618,7 +672,7 @@ class _ChatScreenState extends State<ChatScreen> {
       try {
         final result = await FilePicker.pickFiles(
           type: FileType.custom,
-          allowedExtensions: ['pdf','doc','docx','xls','xlsx','ppt','pptx','txt','csv','zip'],
+          allowedExtensions: ['pdf','doc','docx','xls','xlsx','ppt','pptx','txt','csv','zip','mp3','m4a','aac'],
           allowMultiple: false,
           withData: true,
         );
@@ -634,12 +688,18 @@ class _ChatScreenState extends State<ChatScreen> {
         }
         final ext = (picked.extension ?? '').toLowerCase();
         final mime = _documentMime(ext);
+        final caption = await _requestMediaCaption(
+          fileName: picked.name,
+          mediaKind: mime.startsWith('audio/') ? 'audio' : 'file',
+        );
+        if (!mounted || caption == null) return;
         setState(() => _sending = true);
         await MessagingService.sendMediaMessage(
           conversationId: widget.conversationId,
           bytes: bytes,
           fileName: picked.name,
           mimeType: mime,
+          caption: caption,
         );
         await _refresh();
       } catch (error, stackTrace) {
@@ -670,12 +730,18 @@ class _ChatScreenState extends State<ChatScreen> {
           : (ext == 'mov' ? 'video/quicktime' : ext == 'webm' ? 'video/webm' :
               (ext == '3gp' ? 'video/3gpp' : ext == '3g2' ? 'video/3gpp2' :
               ext == 'm4v' ? 'video/x-m4v' : 'video/mp4'));
+      final caption = await _requestMediaCaption(
+        fileName: file.name,
+        mediaKind: choice == 'image' || choice == 'timed_image' ? 'image' : 'video',
+      );
+      if (!mounted || caption == null) return;
       setState(() => _sending = true);
       await MessagingService.sendMediaMessage(
         conversationId: widget.conversationId,
         bytes: bytes,
         fileName: file.name,
         mimeType: mime,
+        caption: caption,
         viewOnce: choice == 'timed_image',
       );
       await _refresh();
@@ -1035,7 +1101,9 @@ class _ChatScreenState extends State<ChatScreen> {
                                       if (deleted)
                                         Text(_t.messageDeletedBy(message['deleted_by_name'] as String? ?? _t.userFallback),
                                           style: TextStyle(color: colors.onSurfaceVariant, height: 1.6))
-                                      else if (!((message['attachments'] as List? ?? []).any((a) => (a as Map<String, dynamic>)['mime_type']?.toString().startsWith('audio/') == true)))
+                                      else if ((message['body'] as String? ?? '').trim().isNotEmpty &&
+                                          (!((message['attachments'] as List? ?? []).any((a) => (a as Map<String, dynamic>)['mime_type']?.toString().startsWith('audio/') == true)) ||
+                                           !const ['فایل صوتی', 'Audio file'].contains((message['body'] as String? ?? '').trim())))
                                         _messageContent(message['body'] as String? ?? '', colors),
                                       if (!deleted && (message['reactions'] as List? ?? []).isNotEmpty)
                                         _reactionSummary(message),
