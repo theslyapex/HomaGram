@@ -2611,9 +2611,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         context: context,
                         builder: (dialogContext) => AlertDialog(
                           title: Text(_t.regularMemberPermissions),
-                          content: const Text(
-                            '${_t.channelAdminsAlwaysCanSend}',
-                          ),
+                          content: Text(_t.channelAdminsAlwaysCanSend),
                           actions: [
                             TextButton(
                               onPressed: () => Navigator.pop(dialogContext),
