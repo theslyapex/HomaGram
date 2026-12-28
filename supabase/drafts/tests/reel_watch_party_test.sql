@@ -155,4 +155,33 @@ begin
 end;
 $$;
 
+
+-- A new block immediately terminates a pending or active watch session.
+select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', false);
+select public.create_reel_watch_invite(
+  '20000000-0000-4000-8000-000000000001'
+) as blocked_session_id \\gset
+select set_config('test.blocked_session_id', :'blocked_session_id', false);
+select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', false);
+select public.respond_reel_watch_invite(current_setting('test.blocked_session_id')::uuid, true);
+reset role;
+insert into public.user_blocks(blocker_id, blocked_id)
+values (
+  '10000000-0000-4000-8000-000000000001',
+  '10000000-0000-4000-8000-000000000002'
+);
+set role authenticated;
+select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', false);
+do $
+begin
+  if not exists (
+    select 1 from public.reel_watch_sessions
+    where id = current_setting('test.blocked_session_id')::uuid
+      and status = 'ended' and end_reason = 'blocked' and is_playing = false
+  ) then
+    raise exception 'Blocking a participant did not immediately end the watch session';
+  end if;
+end;
+$;
+
 reset role;
