@@ -17,6 +17,7 @@ class OfficialAnnouncementService {
     required String priority,
     String? actionUrl,
     String? imageUrl,
+    DateTime? scheduledAt,
   }) async {
     final userId = _client.auth.currentUser?.id;
     if (userId == null) throw StateError('Authentication required');
@@ -27,7 +28,16 @@ class OfficialAnnouncementService {
       'action_url': actionUrl?.trim().isEmpty == true ? null : actionUrl?.trim(),
       'image_url': imageUrl?.trim().isEmpty == true ? null : imageUrl?.trim(),
       'created_by': userId,
+      'status': scheduledAt == null ? 'draft' : 'scheduled',
+      'scheduled_at': scheduledAt?.toUtc().toIso8601String(),
     });
+  }
+
+  static Future<void> cancelScheduled(String id) async {
+    await _client.from('official_announcements').update({
+      'status': 'cancelled',
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', id).eq('status', 'scheduled');
   }
 
   static Future<Map<String, dynamic>> publish(String id) async {
