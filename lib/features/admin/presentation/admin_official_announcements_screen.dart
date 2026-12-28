@@ -156,11 +156,9 @@ class _AdminOfficialAnnouncementsScreenState extends State<AdminOfficialAnnounce
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             Text(campaign['title']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w800)),
             const SizedBox(height: 14),
-            _Metric(value: '${metrics['recipients'] ?? 0}', label: 'اعضای هدف'),
-            const SizedBox(height: 8),
-            _Metric(value: '${metrics['read'] ?? 0}', label: 'خوانده‌شده'),
-            const SizedBox(height: 8),
-            _Metric(value: '${metrics['unread'] ?? 0}', label: 'خوانده‌نشده'),
+            _MetricLine(label: 'اعضای هدف', value: metrics['recipients'] ?? 0),
+            _MetricLine(label: 'خوانده‌شده', value: metrics['read'] ?? 0),
+            _MetricLine(label: 'خوانده‌نشده', value: metrics['unread'] ?? 0),
           ]),
           actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('بستن'))],
         ),
@@ -288,4 +286,18 @@ class _Metric extends StatelessWidget {
       Text(label, style: const TextStyle(fontSize: 11), textAlign: TextAlign.center),
     ]),
   ));
+}
+
+class _MetricLine extends StatelessWidget {
+  const _MetricLine({required this.label, required this.value});
+  final String label;
+  final int value;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 5),
+    child: Row(children: [
+      Expanded(child: Text(label)),
+      Text(value.toString(), style: const TextStyle(fontWeight: FontWeight.w900)),
+    ]),
+  );
 }
