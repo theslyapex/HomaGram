@@ -1172,7 +1172,16 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
         mainAxisSize: MainAxisSize.min,
         children: _mentionSuggestions.map((user) => ListTile(
           dense: true,
-          leading: const CircleAvatar(radius: 15, child: Icon(Icons.person_outline, size: 17)),
+          leading: CircleAvatar(
+            radius: 17,
+            backgroundColor: const Color(0xFF315B66),
+            backgroundImage: user['avatar_url'] is String
+                ? NetworkImage(user['avatar_url'] as String)
+                : null,
+            child: user['avatar_url'] is String
+                ? null
+                : const Icon(Icons.person_outline, size: 17),
+          ),
           title: Text(user['display_name'] as String? ?? user['username'] as String),
           subtitle: Text('@' + (user['username'] as String)),
           onTap: () => _insertMention(user),
