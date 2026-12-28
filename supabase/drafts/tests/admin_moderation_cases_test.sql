@@ -55,6 +55,7 @@ begin
  select member_count,message_count,participant_labels into v_members,v_messages,v_labels from public.admin_list_conversation_index(1,0);
  if v_members <> 2 or v_messages <> 2 then raise exception 'incorrect page aggregates: %, %',v_members,v_messages; end if;
  if not ('@admin_one'=any(v_labels)) or not ('@member_four'=any(v_labels)) then raise exception 'participant labels missing'; end if;
+ if to_regclass('public.conversations_admin_moderation_activity_idx') is null then raise exception 'conversation activity index missing'; end if;
  select count(*) into v_rows from public.admin_list_conversation_index(1,1);
  if v_rows <> 1 then raise exception 'offset pagination returned % rows',v_rows; end if;
  select count(*) into v_rows from public.admin_list_conversation_index(1000,0);
