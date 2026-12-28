@@ -60,7 +60,7 @@ class _AdminOfficialAnnouncementsScreenState extends State<AdminOfficialAnnounce
               children: [
                 const Text('اطلاعیه جدید رسمی', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
                 const SizedBox(height: 6),
-                const Text('پیش‌نویس ابتدا ذخیره می‌شود؛ ارسال نهایی پس از تأیید شما انجام می‌شود.'),
+                const Text('می‌توانید اطلاعیه را به‌صورت پیش‌نویس ذخیره کنید یا برای زمان مشخصی در آینده زمان‌بندی کنید.'),
                 const SizedBox(height: 18),
                 TextFormField(controller: title, maxLength: 120,
                   decoration: const InputDecoration(labelText: 'عنوان اطلاعیه', border: OutlineInputBorder()),
