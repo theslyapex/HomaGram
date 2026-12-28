@@ -20,6 +20,8 @@ class PushNotificationService {
   static SupabaseClient? _client;
   static String? _registeredUserId;
   static String? _registeredToken;
+  static Completer<void>? _registrationCompleter;
+  static bool _registrationInProgress = false;
   static bool _initialized = false;
   static String? _pendingTapPayload;
   static void Function(Map<String, dynamic> data)? _notificationTapHandler;
@@ -64,9 +66,25 @@ class PushNotificationService {
     }
     await FirebaseMessaging.instance.setAutoInitEnabled(true);
     _tokenRefreshSubscription =
-        FirebaseMessaging.instance.onTokenRefresh.listen((token) {
-      _registeredToken = token;
-      _saveToken(token).catchError((_) {});
+        FirebaseMessaging.instance.onRegistered.listen((installationId) {
+      _registeredToken = installationId;
+      _saveToken(installationId).then((_) {
+        debugPrint('FCM installation registration saved successfully.');
+        final completer = _registrationCompleter;
+        if (completer != null && !completer.isCompleted) completer.complete();
+      }).catchError((Object error) {
+        debugPrint('FCM installation registration save failed: $error');
+        final completer = _registrationCompleter;
+        if (completer != null && !completer.isCompleted) {
+          completer.completeError(error);
+        }
+      });
+    }, onError: (Object error) {
+      debugPrint('FCM installation registration stream failed: $error');
+      final completer = _registrationCompleter;
+      if (completer != null && !completer.isCompleted) {
+        completer.completeError(error);
+      }
     });
     _initialized = true;
   }
@@ -128,21 +146,34 @@ class PushNotificationService {
 
   static Future<void> registerCurrentDevice(SupabaseClient client) async {
     final user = client.auth.currentUser;
-    if (user == null) return;
+    if (user == null || _registrationInProgress) return;
     if (!_initialized) await initialize();
     _client = client;
     _registeredUserId = user.id;
-    final settings = await FirebaseMessaging.instance.requestPermission(
-      alert: true,
-      badge: true,
-      sound: true,
-      provisional: false,
-    );
-    if (settings.authorizationStatus == AuthorizationStatus.denied) return;
-    final token = await FirebaseMessaging.instance.getToken();
-    if (token == null || token.isEmpty) return;
-    _registeredToken = token;
-    await _saveToken(token);
+    _registrationInProgress = true;
+    try {
+      final settings = await FirebaseMessaging.instance.requestPermission(
+        alert: true,
+        badge: true,
+        sound: true,
+        provisional: false,
+      );
+      if (settings.authorizationStatus == AuthorizationStatus.denied) {
+        debugPrint('Push registration skipped: notification permission denied.');
+        return;
+      }
+
+      final completer = Completer<void>();
+      _registrationCompleter = completer;
+      await FirebaseMessaging.instance.register();
+      await completer.future.timeout(const Duration(seconds: 30));
+    } catch (error) {
+      debugPrint('Push installation registration failed: $error');
+      rethrow;
+    } finally {
+      _registrationCompleter = null;
+      _registrationInProgress = false;
+    }
   }
 
   static Future<void> _saveToken(String token) async {
