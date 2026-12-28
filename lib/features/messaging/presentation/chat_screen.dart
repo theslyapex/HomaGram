@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'package:homagram/app/presentation/homagram_branding.dart';
 import 'package:flutter/material.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:gal/gal.dart';
@@ -61,6 +62,8 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _hasDraft = false;
   int _chatThemeIndex = 0;
   final Set<String> _selectedMessageIds = <String>{};
+  final Map<String, Timer> _pendingChannelViewTimers = <String, Timer>{};
+  final Set<String> _recordedChannelViews = <String>{};
 
   static const List<Color> _chatThemes = [
     Color(0xFF6750A4), Color(0xFF087F8C), Color(0xFF2563EB),
@@ -244,6 +247,34 @@ class _ChatScreenState extends State<ChatScreen> {
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => PublicProfileScreen(userId: userId),
     ));
+  }
+
+  void _handleChannelMessageVisibility(String messageId, double visibleFraction) {
+    if (_conversationKind != 'channel' || _selectedMessageIds.isNotEmpty) return;
+    if (visibleFraction < .6) {
+      _pendingChannelViewTimers.remove(messageId)?.cancel();
+      return;
+    }
+    if (_recordedChannelViews.contains(messageId) ||
+        _pendingChannelViewTimers.containsKey(messageId)) return;
+
+    _pendingChannelViewTimers[messageId] = Timer(
+      const Duration(milliseconds: 900),
+      () async {
+        _pendingChannelViewTimers.remove(messageId);
+        if (!mounted || _conversationKind != 'channel') return;
+        try {
+          final count = await MessagingService.recordChannelMessageView(messageId);
+          _recordedChannelViews.add(messageId);
+          final index = _messages.indexWhere((item) => item['id'] == messageId);
+          if (mounted && index >= 0) {
+            setState(() => _messages[index]['view_count'] = count);
+          }
+        } catch (error) {
+          debugPrint('Channel message view registration failed: $error');
+        }
+      },
+    );
   }
 
   Future<void> _refresh() async {
@@ -513,6 +544,10 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     _controller.removeListener(_onComposerChanged);
+    for (final timer in _pendingChannelViewTimers.values) {
+      timer.cancel();
+    }
+    _pendingChannelViewTimers.clear();
     _controller.dispose();
     _scrollController.dispose();
     final channel = _channel;
@@ -667,7 +702,12 @@ class _ChatScreenState extends State<ChatScreen> {
                               final message = _messages[_messages.length - 1 - index];
                               final mine = message['sender_id'] == _myId;
                               final deleted = message['deleted_at'] != null;
-                              return Align(
+                              return VisibilityDetector(
+                                key: ValueKey('channel-message-view-$_conversationKind-${message['id']}'),
+                                onVisibilityChanged: (info) => _handleChannelMessageVisibility(
+                                  message['id'] as String, info.visibleFraction,
+                                ),
+                                child: Align(
                                 alignment: mine ? Alignment.centerLeft : Alignment.centerRight,
                                 child: Container(
                                   constraints: BoxConstraints(
@@ -782,11 +822,24 @@ class _ChatScreenState extends State<ChatScreen> {
                                         const SizedBox(width: 6),
                                         Text(_messageDate(message['created_at'] as String?),
                                           style: TextStyle(fontSize: 9, color: colors.onSurfaceVariant)),
+                                        if (_conversationKind == 'channel') ...[
+                                          const SizedBox(width: 7),
+                                          Icon(Icons.visibility_outlined, size: 13,
+                                            color: colors.onSurfaceVariant),
+                                          const SizedBox(width: 3),
+                                          Text(
+                                            '${message['view_count'] ?? 0}',
+                                            style: TextStyle(fontSize: 10,
+                                              color: colors.onSurfaceVariant,
+                                              fontWeight: FontWeight.w700),
+                                          ),
+                                        ],
                                       ]),
                                     ],
                                   ),
                                   ),
                                 ),
+                              ),
                               );
                             },
                           ),
