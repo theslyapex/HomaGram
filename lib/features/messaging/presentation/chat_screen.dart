@@ -736,7 +736,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                   key: const ValueKey('send-action'),
                                   padding: const EdgeInsets.only(left: 4, bottom: 1),
                                   child: IconButton.filled(
-                                    tooltip: _t.send,
+                                    tooltip: _t.sendTextMessages,
                                     onPressed: _sending || !_canSendText ? null : _send,
                                     style: IconButton.styleFrom(
                                       fixedSize: const Size(44, 44),
