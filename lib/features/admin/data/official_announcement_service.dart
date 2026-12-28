@@ -16,6 +16,7 @@ class OfficialAnnouncementService {
     required String body,
     required String priority,
     String? actionUrl,
+    String? imageUrl,
   }) async {
     final userId = _client.auth.currentUser?.id;
     if (userId == null) throw StateError('Authentication required');
@@ -24,6 +25,7 @@ class OfficialAnnouncementService {
       'body': body.trim(),
       'priority': priority,
       'action_url': actionUrl?.trim().isEmpty == true ? null : actionUrl?.trim(),
+      'image_url': imageUrl?.trim().isEmpty == true ? null : imageUrl?.trim(),
       'created_by': userId,
     });
   }
@@ -36,14 +38,13 @@ class OfficialAnnouncementService {
   }
 
   static Future<Map<String, int>> loadCampaignMetrics(String id) async {
-    final rows = await _client.from('official_announcement_deliveries')
-      .select('notification_id').eq('announcement_id', id);
-    final notificationIds = rows.map((r) => r['notification_id'] as String?)
-      .whereType<String>().toList();
-    if (notificationIds.isEmpty) return {'queued': 0, 'read': 0, 'unread': 0};
-    final notifications = await _client.from('notifications')
-      .select('id,is_read').inFilter('id', notificationIds);
-    final read = notifications.where((r) => r['is_read'] == true).length;
-    return {'queued': notifications.length, 'read': read, 'unread': notifications.length - read};
+    final result = await _client.rpc('admin_official_announcement_metrics',
+      params: {'p_announcement_id': id});
+    if (result is! Map) throw const FormatException('Invalid announcement metrics');
+    int value(String key) => (result[key] as num?)?.toInt() ?? 0;
+    return {
+      'queued': value('queued'), 'read': value('read'),
+      'unread': value('unread'), 'recipients': value('recipients'),
+    };
   }
 }
