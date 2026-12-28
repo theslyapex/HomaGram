@@ -59,6 +59,8 @@ class _ChatScreenState extends State<ChatScreen> {
   String _myConversationRole = 'member';
   bool _membersCanSendMessages = true;
   bool _membersCanSendMedia = true;
+  bool _isVerifiedChannel = false;
+  bool _isSystemChannel = false;
   int _slowModeSeconds = 0;
   bool _hasDraft = false;
   int _chatThemeIndex = 0;
@@ -190,6 +192,16 @@ class _ChatScreenState extends State<ChatScreen> {
           .eq('id', widget.conversationId)
           .maybeSingle();
       if (row == null) return;
+      var channelFlags = <String, dynamic>{};
+      if (row['kind'] == 'channel') {
+        final channelRow = await Supabase.instance.client.from('channels')
+            .select('is_verified,is_system_channel')
+            .eq('conversation_id', widget.conversationId)
+            .maybeSingle();
+        if (channelRow != null) {
+          channelFlags = Map<String, dynamic>.from(channelRow);
+        }
+      }
       final path = row['photo_path'] as String?;
       String? photoUrl;
       if (path != null && path.isNotEmpty) {
@@ -216,6 +228,8 @@ class _ChatScreenState extends State<ChatScreen> {
         _myConversationRole = myRole;
         _membersCanSendMessages = row['members_can_send_messages'] as bool? ?? true;
         _membersCanSendMedia = row['members_can_send_media'] as bool? ?? true;
+        _isVerifiedChannel = channelFlags['is_verified'] == true;
+        _isSystemChannel = channelFlags['is_system_channel'] == true;
         _slowModeSeconds = row['slow_mode_seconds'] as int? ?? 0;
       });
       if (row['kind'] == 'channel' && _channelViewCountsChannel == null) {
@@ -657,6 +671,8 @@ class _ChatScreenState extends State<ChatScreen> {
                             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
                           const SizedBox(width: 4),
                           HomaGramVerifiedBadge(userId: _peerUserId, size: 15),
+                          if (_conversationKind == 'channel')
+                            HomaGramChannelVerifiedBadge(isVerified: _isVerifiedChannel, size: 15),
                         ]),
                         if (_presenceLabel.isNotEmpty)
                           Text(_presenceLabel, style: TextStyle(
@@ -2554,7 +2570,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     );
                   },
                 ),
-              if ((isGroup || isChannel) && myRole == 'owner')
+              if ((isGroup || isChannel) && myRole == 'owner' && !_isSystemChannel)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
                   child: SizedBox(
@@ -2673,21 +2689,22 @@ class _ChatScreenState extends State<ChatScreen> {
                     )),
                   ]),
                 ),
-              SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: SizedBox(width: double.infinity, child: OutlinedButton.icon(
-                    onPressed: () async {
-                      await MessagingService.leaveConversation(widget.conversationId);
-                      if (sheetContext.mounted) Navigator.pop(sheetContext);
-                      if (mounted) Navigator.pop(context);
-                    },
-                    icon: const Icon(Icons.logout_rounded),
-                    label: Text(isChannel ? _t.leaveChannel : isGroup ? _t.leaveGroup : _t.leaveConversation),
-                  )),
+              if (!_isSystemChannel)
+                SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: SizedBox(width: double.infinity, child: OutlinedButton.icon(
+                      onPressed: () async {
+                        await MessagingService.leaveConversation(widget.conversationId);
+                        if (sheetContext.mounted) Navigator.pop(sheetContext);
+                        if (mounted) Navigator.pop(context);
+                      },
+                      icon: const Icon(Icons.logout_rounded),
+                      label: Text(isChannel ? _t.leaveChannel : isGroup ? _t.leaveGroup : _t.leaveConversation),
+                    )),
+                  ),
                 ),
-              ),
               ]),
             ),
           );

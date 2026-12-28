@@ -466,11 +466,20 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
                                       color: isGroup ? const Color(0xFF9B83FF) : const Color(0xFF20B8B0),
                                     ),
                                   ),
-                                  title: Text(
-                                    title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontWeight: FontWeight.w900),
+                                  title: Row(
+                                    children: [
+                                      Flexible(child: Text(
+                                        title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontWeight: FontWeight.w900),
+                                      )),
+                                      if (item['is_verified'] == true) ...[
+                                        const SizedBox(width: 4),
+                                        const Icon(Icons.verified_rounded,
+                                          color: Color(0xFF3195F5), size: 16),
+                                      ],
+                                    ],
                                   ),
                                   subtitle: Padding(
                                     padding: const EdgeInsets.only(top: 3),
