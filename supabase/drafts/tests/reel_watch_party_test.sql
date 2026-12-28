@@ -175,7 +175,7 @@ values (
 );
 set role authenticated;
 select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', false);
-do $
+do $$
 begin
   if not exists (
     select 1 from public.reel_watch_sessions
@@ -185,6 +185,6 @@ begin
     raise exception 'Blocking a participant did not immediately end the watch session';
   end if;
 end;
-$;
+$$;
 
 reset role;
