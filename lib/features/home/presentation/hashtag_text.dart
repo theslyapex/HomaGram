@@ -50,15 +50,17 @@ class _HashtagTextState extends State<HashtagText> {
     final spans = <TextSpan>[];
     final pattern = RegExp(r'(?<![\p{L}\p{N}_])#[\p{L}\p{N}_]{2,}', unicode: true);
     var cursor = 0;
+    var recognizerIndex = 0;
     for (final match in pattern.allMatches(widget.text)) {
       if (match.start > cursor) {
         spans.add(TextSpan(text: widget.text.substring(cursor, match.start)));
       }
       final tag = match.group(0)!;
-      final recognizer = _recognizers.length > spans.whereType<TextSpan>().length
-          ? _recognizers[spans.whereType<TextSpan>().length]
+      final recognizer = recognizerIndex < _recognizers.length
+          ? _recognizers[recognizerIndex]
           : TapGestureRecognizer();
-      if (!_recognizers.contains(recognizer)) _recognizers.add(recognizer);
+      if (recognizerIndex == _recognizers.length) _recognizers.add(recognizer);
+      recognizerIndex++;
       recognizer.onTap = () => widget.onTap(tag);
       spans.add(TextSpan(
         text: tag,
