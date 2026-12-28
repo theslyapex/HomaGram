@@ -4,10 +4,13 @@
 - Existing admin tooling can review reported messages and writes admin audit entries.
 - There is no admin conversation index or case-bound reader for full private conversation history.
 - `user_activity_sessions` measures session duration/heartbeat; it is not a comprehensive user-event trail.
+- Production schema compatibility was checked read-only against the HomaGram project: required conversation, member, message, report, and profile columns exist. No migration or private message content was read.
+- The current project has one admin account, so the two-person case approval workflow is not operational until a second trusted admin is formally provisioned.
 - Private message and attachment RLS currently limits ordinary reads to conversation members. This design does not add an RLS bypass for general admins.
 
 ## Phase 1 scope
-- Show an admin-only conversation index with metadata only: conversation kind/title, active member count, message count, last activity, and participant labels. No message bodies or attachment URLs are returned.
+- Show an admin-only conversation index with metadata only: conversation kind/title, active member count, message count, last activity, and up to five participant labels. No message bodies or attachment URLs are returned.
+- Add an activity-order index on `conversations(updated_at DESC, id)` so the paginated index can sort efficiently.
 - Open a moderation case only from an existing user-submitted message report, with a specific category and documented reason.
 - Require a different admin to approve or deny the case. Approval grants a maximum 24-hour review window.
 - Full conversation text is returned only through the case reader while an approved case is active. Each read is written to an append-only access log.
@@ -28,6 +31,7 @@
 4. Add a trigger-backed security-event table for a minimal allowlist of events (message/attachment created, report submitted, account/security changes). Do not store message bodies.
 5. Integrate the admin UI only after the DB API contract is verified.
 6. Generate the final timestamped migration with the Supabase CLI and run advisors before any production application.
+7. Provision a second trusted admin through the existing approved admin-management process before enabling two-person case review. Do not weaken separation of duties to accommodate a one-admin roster.
 
 ## Status
 This is a draft SQL proposal only. It has not been applied to any database and is not yet a production migration.
@@ -61,3 +65,13 @@ The isolated PostgreSQL 16 fixture test passed on the earlier SQL revision (Acti
 - Conversation deletion is restricted while a case exists, preserving the case and access-log audit trail.
 - The conversation index now selects the requested conversation page first, then aggregates members and messages only for those conversations. This avoids grouping the full messages table on every paginated request.
 - These source-level changes have not yet been executed against PostgreSQL. Syntax, grants, authorization behavior and query plans remain to be verified on the latest revision in a disposable test database.
+
+
+## Live schema compatibility and advisor review (2026-12-28)
+- Confirmed required columns on the live project: conversations `id/kind/title/created_at/updated_at`; members `conversation_id/user_id/left_at`; messages `id/conversation_id/sender_id/message_type/body/created_at/deleted_at`; reports `id/conversation_id`; profiles `id/username/display_name`.
+- Confirmed `private.is_admin()` exists and the private schema is already usable by authenticated requests. Production admin roster count is one; the independent approver workflow therefore cannot currently complete.
+- Existing conversation index did not cover `updated_at DESC, id`. Draft now adds a matching index.
+- Participant preview is capped at five labels to avoid returning an unbounded array for large channels. Member count remains exact.
+- Supabase advisor output includes pre-existing warnings for an anonymous-executable `public.record_reel_view`, several authenticated-executable SECURITY DEFINER public RPCs, and multiple tables with RLS enabled but no policies. These are outside this moderation change and must be audited separately; no existing functions or policies were changed here.
+- The advisor also reports existing unindexed foreign keys and other performance findings; none were modified as part of this PR.
+- The live schema check was read-only. No production DDL, message bodies, or media were accessed.
