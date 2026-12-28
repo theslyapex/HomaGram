@@ -1,0 +1,51 @@
+name: Moderation SQL tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/drafts/admin_moderation_cases.sql'
+      - 'supabase/drafts/tests/**'
+      - '.github/workflows/moderation-sql-ci.yml'
+  push:
+    branches:
+      - feat/admin-moderation-case-foundation
+    paths:
+      - 'supabase/drafts/admin_moderation_cases.sql'
+      - 'supabase/drafts/tests/**'
+      - '.github/workflows/moderation-sql-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  moderation-sql:
+    name: PostgreSQL moderation authorization tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: homagram_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d homagram_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Run isolated moderation SQL tests
+        run: |
+          postgres_container="$(docker ps -q --filter 'ancestor=postgres:16' | head -n 1)"
+          test -n "$postgres_container"
+          docker exec "$postgres_container" mkdir -p /tmp/homagram-test/tests
+          docker cp supabase/drafts/admin_moderation_cases.sql "$postgres_container:/tmp/homagram-test/admin_moderation_cases.sql"
+          docker cp supabase/drafts/tests/admin_moderation_cases_test.sql "$postgres_container:/tmp/homagram-test/tests/admin_moderation_cases_test.sql"
+          docker exec "$postgres_container" psql -U postgres -d homagram_test \
+            -v ON_ERROR_STOP=1 \
+            -f /tmp/homagram-test/tests/admin_moderation_cases_test.sql

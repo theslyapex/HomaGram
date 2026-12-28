@@ -8,6 +8,7 @@ import 'admin_verification_screen.dart';
 import 'admin_moderation_screen.dart';
 import 'admin_communities_screen.dart';
 import 'admin_official_announcements_screen.dart';
+import 'admin_conversation_moderation_screen.dart';
 
 class AdminDashboardScreen extends StatelessWidget {
   const AdminDashboardScreen({super.key});
@@ -16,7 +17,7 @@ class AdminDashboardScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context)!;
     return DefaultTabController(
-    length: 9,
+    length: 10,
     child: Scaffold(
       appBar: AppBar(
         title: Text(t.adminTitle, style: TextStyle(fontWeight: FontWeight.w900)),
@@ -30,10 +31,11 @@ class AdminDashboardScreen extends StatelessWidget {
           Tab(icon: Icon(Icons.verified_user_outlined), text: t.adminVerificationTab),
           Tab(icon: Icon(Icons.groups_2_outlined), text: t.adminCommunities),
           const Tab(icon: Icon(Icons.campaign_rounded), text: 'اطلاعیه رسمی'),
+          const Tab(icon: Icon(Icons.shield_moon_outlined), text: 'نظارت گفتگوها'),
         ]),
       ),
       body: const HomaGramEntrance(child: TabBarView(children: [
-        _OverviewTab(), _UsersTab(), AdminModerationScreen(), _ReportsTab(), _MessageReportsTab(), _AuditLogsTab(), _VerificationTab(), AdminCommunitiesScreen(), const AdminOfficialAnnouncementsScreen(),
+        _OverviewTab(), _UsersTab(), AdminModerationScreen(), _ReportsTab(), _MessageReportsTab(), _AuditLogsTab(), _VerificationTab(), AdminCommunitiesScreen(), const AdminOfficialAnnouncementsScreen(), const AdminConversationModerationScreen(),
       ])),
     ),
     );
@@ -534,6 +536,65 @@ class _MessageReportsTabState extends State<_MessageReportsTab> {
         SnackBar(content: Text(_t.adminReportReviewFailed)));
     } finally { if (mounted) setState(() => _working = null); }
   }
+  Future<void> _openCase(Map<String, dynamic> item) async {
+    final controller = TextEditingController(
+      text: 'بررسی گزارش پیام با شناسه ${item['message_id']}؛ دلیل گزارش: ${item['reason']}؛ توضیحات: ${item['details'] ?? 'بدون توضیح'}. لطفاً مبنای مشخص و قابل بررسی این پرونده ثبت شود.',
+    );
+    String category = switch (item['reason']?.toString()) {
+      'threat' => 'credible_threat',
+      'harassment' => 'harassment',
+      'spam' => 'spam',
+      'privacy' => 'nonconsensual_media',
+      _ => 'other',
+    };
+    final values = await showDialog<(String, String)?>(context: context,
+      builder: (context) => StatefulBuilder(builder: (context, update) => AlertDialog(
+        title: const Text('ایجاد پرونده نظارتی'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          DropdownButtonFormField<String>(
+            value: category,
+            decoration: const InputDecoration(labelText: 'دسته‌بندی'),
+            items: const [
+              DropdownMenuItem(value: 'credible_threat', child: Text('تهدید معتبر')),
+              DropdownMenuItem(value: 'harassment', child: Text('آزار و مزاحمت')),
+              DropdownMenuItem(value: 'fraud', child: Text('کلاهبرداری')),
+              DropdownMenuItem(value: 'exploitation', child: Text('سوءاستفاده')),
+              DropdownMenuItem(value: 'nonconsensual_media', child: Text('رسانه بدون رضایت')),
+              DropdownMenuItem(value: 'spam', child: Text('هرزنامه')),
+              DropdownMenuItem(value: 'other', child: Text('سایر موارد')),
+            ],
+            onChanged: (value) => update(() { if (value != null) category = value; }),
+          ),
+          const SizedBox(height: 10),
+          TextField(controller: controller, minLines: 4, maxLines: 7,
+            decoration: const InputDecoration(
+              labelText: 'شرح و دلیل مستند (حداقل ۳۰ نویسه)',
+              border: OutlineInputBorder(),
+            )),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.pop(context, (category, controller.text.trim())),
+            child: const Text('ایجاد پرونده')),
+        ],
+      )),
+    );
+    controller.dispose();
+    if (values == null || values.$2.length < 30) return;
+    try {
+      await AdminService.openModerationCase(
+        reportId: item['report_id'].toString(),
+        category: values.$1,
+        reason: values.$2,
+      );
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('پرونده ایجاد شد و برای تأیید مدیر دوم در صف قرار گرفت.')));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('ایجاد پرونده انجام نشد؛ ممکن است گزارش قبلاً پرونده داشته باشد.')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
@@ -604,6 +665,11 @@ class _MessageReportsTabState extends State<_MessageReportsTab> {
                         child: Text(_t.adminMarkReviewed))),
                       HomaGramSpringPress(child: FilledButton.tonal(onPressed: _working == id ? null : () => _review(item,'actioned'),
                         child: Text(_t.adminActionCompleted))),
+                      HomaGramSpringPress(child: OutlinedButton.icon(
+                        onPressed: _working == id ? null : () => _openCase(item),
+                        icon: const Icon(Icons.shield_outlined, size: 17),
+                        label: const Text('ایجاد پرونده نظارتی'),
+                      )),
                     ]),
                   ],
                 ]),
