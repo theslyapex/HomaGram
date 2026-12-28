@@ -79,11 +79,6 @@ do $$ begin
  begin perform public.admin_open_moderation_case('30000000-0000-0000-0000-000000000003','harassment','A documented moderation reason for a deliberately mismatched report.'); raise exception using errcode='ZX001',message='case opened for mismatched message/conversation';
  exception when sqlstate 'P0001' then null; end;
 end $$;
-do $$ declare v_case uuid; begin
- select case_id into v_case from moderation_test_cases where label='close-flow';
-end $$;
-reset role;
-
 set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
 do $ declare v_case uuid; begin
