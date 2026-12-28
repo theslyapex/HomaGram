@@ -115,14 +115,14 @@ language sql
 stable
 security definer
 set search_path = ''
-as $
+as $$
   select exists (
     select 1 from public.reel_watch_session_members m
     where m.session_id = p_session_id
       and m.user_id = (select auth.uid())
       and m.accepted_at is not null
   );
-$;
+$$;
 
 create or replace function private.can_read_reel_watch_session(p_session_id uuid)
 returns boolean
@@ -130,14 +130,14 @@ language sql
 stable
 security definer
 set search_path = ''
-as $
+as $$
   select private.is_reel_watch_participant(p_session_id)
     or exists (
       select 1 from public.reel_watch_sessions s
       where s.id = p_session_id and s.status = 'pending'
         and (s.invited_user_id = (select auth.uid()) or s.invited_by = (select auth.uid()))
     );
-$;
+$$;
 
 revoke all on function private.is_reel_watch_participant(uuid) from public, anon;
 revoke all on function private.can_read_reel_watch_session(uuid) from public, anon;
