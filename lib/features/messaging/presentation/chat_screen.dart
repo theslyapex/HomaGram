@@ -46,6 +46,7 @@ class _ChatScreenState extends State<ChatScreen> {
   RealtimeChannel? _channelViewCountsChannel;
   RealtimeChannel? _presenceChannel;
   RealtimeChannel? _watchInviteChannel;
+  RealtimeChannel? _incomingWatchChannel;
   bool _watchInvitePrompted = false;
   bool _watchSessionOpened = false;
   String _presenceLabel = '';
@@ -265,6 +266,26 @@ class _ChatScreenState extends State<ChatScreen> {
             ? displayName
             : username == null || username.isEmpty ? null : '@$username';
       });
+      final myId = Supabase.instance.client.auth.currentUser?.id;
+      if (myId != null && _incomingWatchChannel == null) {
+        _incomingWatchChannel = Supabase.instance.client
+            .channel('incoming-watch-invites-$myId')
+            .onPostgresChanges(
+              event: PostgresChangeEvent.insert,
+              schema: 'public',
+              table: 'reel_watch_sessions',
+              filter: PostgresChangeFilter(
+                type: PostgresChangeFilterType.eq,
+                column: 'invited_user_id',
+                value: myId,
+              ),
+              callback: (_) {
+                _watchInvitePrompted = false;
+                unawaited(_checkIncomingReelWatchInvite());
+              },
+            )
+            .subscribe();
+      }
     } catch (error) {
       debugPrint('Direct peer profile load failed: $error');
     }
@@ -299,6 +320,7 @@ class _ChatScreenState extends State<ChatScreen> {
           if (!mounted || _watchSessionOpened || row['status'] != 'active') return;
           _watchSessionOpened = true;
           _watchInviteChannel?.unsubscribe();
+    _incomingWatchChannel?.unsubscribe();
           Navigator.of(context).push(MaterialPageRoute<void>(
             builder: (_) => ReelWatchPartyScreen(
               sessionId: sessionId,
