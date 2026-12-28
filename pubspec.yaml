@@ -12,6 +12,7 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   supabase_flutter: 2.18.3
+  visibility_detector: ^0.4.0+2
   firebase_core: ^5.1.0
   firebase_messaging: ^17.0.1
   image_picker: 1.2.2

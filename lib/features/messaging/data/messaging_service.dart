@@ -346,6 +346,9 @@ class MessagingService {
           ? Future<List<dynamic>>.value(<dynamic>[])
           : _client.from('profiles')
               .select('id,display_name,username').inFilter('id', deletedByIds),
+      _client.rpc('get_channel_message_view_counts', params: {
+        'p_message_ids': ids,
+      }),
     ]);
 
     final replyRows = metadata[0] as List;
@@ -355,6 +358,11 @@ class MessagingService {
     final stars = metadata[4] as List;
     final pins = metadata[5] as List;
     final deletedProfiles = metadata[6] as List;
+    final viewCountRows = metadata[7] as List;
+    final viewCountsById = {
+      for (final row in viewCountRows)
+        row['message_id'] as String: (row['view_count'] as num).toInt(),
+    };
 
     final replyById = {
       for (final row in replyRows)
@@ -427,6 +435,7 @@ class MessagingService {
       message['recipient_count'] = ownReceipts
           .where((receipt) => receipt['user_id'] != message['sender_id'])
           .length;
+      message['view_count'] = viewCountsById[id] ?? 0;
     }
     return messages;
   }
@@ -783,6 +792,13 @@ class MessagingService {
       .eq('conversation_id', conversationId).isFilter('deleted_at', null)
       .inFilter('id', ids).order('created_at', ascending: false);
     return messages.map((row) => <String, dynamic>{'messages': Map<String, dynamic>.from(row)}).toList();
+  }
+
+  static Future<int> recordChannelMessageView(String messageId) async {
+    final result = await _client.rpc('record_channel_message_view', params: {
+      'p_message_id': messageId,
+    });
+    return (result as num).toInt();
   }
 
   static Future<void> markConversationRead(String conversationId) async {
