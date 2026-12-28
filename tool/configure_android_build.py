@@ -36,12 +36,14 @@ def main() -> int:
         text, target_n = re.subn(r"(?m)^([ \t]*)targetSdk\s*=\s*[^\n]+", r"\g<1>targetSdk = 36", text, count=1)
         text, min_n = re.subn(r"(?m)^([ \t]*)minSdk\s*=\s*[^\n]+", r"\g<1>minSdk = 24", text, count=1)
         block = '''
-    signingConfigs {
-        create("release") {
-            storeFile = file(System.getenv("ANDROID_KEYSTORE_PATH"))
-            storePassword = System.getenv("ANDROID_STORE_PASSWORD")
-            keyAlias = System.getenv("ANDROID_KEY_ALIAS")
-            keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+    if (System.getenv("ANDROID_KEYSTORE_PATH") != null) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(System.getenv("ANDROID_KEYSTORE_PATH")!!)
+                storePassword = System.getenv("ANDROID_STORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
         }
     }
 '''
@@ -51,7 +53,7 @@ def main() -> int:
             inserted = 1
         text, signing_n = re.subn(
             r'(?m)^([ \t]*)signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)',
-            r'\1signingConfig = signingConfigs.getByName("release")', text, count=1)
+            r'\1signingConfig = if (System.getenv("ANDROID_KEYSTORE_PATH") != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")', text, count=1)
     else:
         text, compile_n = re.subn(r"(?m)^([ \t]*)compileSdkVersion\s+[^\n]+", r"\g<1>compileSdkVersion 36", text, count=1)
         if not compile_n:
