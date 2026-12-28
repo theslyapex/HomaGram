@@ -313,6 +313,12 @@ class _ChatScreenState extends State<ChatScreen> {
     if (accepted != true || !mounted) return;
     try {
       final sessionId = await ReelWatchService.createInvite(widget.conversationId);
+      try {
+        await MessagingService.sendTextMessage(
+          widget.conversationId,
+          '🎬 دعوت به تماشای دونفره برای شما ارسال شد. برای پذیرش وارد گفتگو شوید.',
+        );
+      } catch (_) {}
       _watchSessionOpened = false;
       _watchInviteChannel = ReelWatchService.watchSession(
         sessionId: sessionId,
@@ -388,6 +394,14 @@ class _ChatScreenState extends State<ChatScreen> {
         sessionId: invite.id,
         accept: accepted == true,
       );
+      try {
+        await MessagingService.sendTextMessage(
+          widget.conversationId,
+          accepted == true
+            ? '🎬 دعوت تماشای دونفره را پذیرفتم.'
+            : 'دعوت تماشای دونفره را رد کردم.',
+        );
+      } catch (_) {}
       if (accepted == true && mounted) {
         await Navigator.of(context).push(MaterialPageRoute<void>(
           builder: (_) => ReelWatchPartyScreen(
