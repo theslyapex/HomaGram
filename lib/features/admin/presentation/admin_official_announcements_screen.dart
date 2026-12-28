@@ -42,6 +42,7 @@ class _AdminOfficialAnnouncementsScreenState extends State<AdminOfficialAnnounce
     final actionUrl = TextEditingController();
     final imageUrl = TextEditingController();
     var priority = 'normal';
+    DateTime? scheduledAt;
     final formKey = GlobalKey<FormState>();
     final saved = await showModalBottomSheet<bool>(
       context: context,
@@ -80,6 +81,46 @@ class _AdminOfficialAnnouncementsScreenState extends State<AdminOfficialAnnounce
                   onChanged: (v) => setSheetState(() => priority = v ?? 'normal'),
                 ),
                 const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final now = DateTime.now();
+                    final initial = scheduledAt ?? now.add(const Duration(minutes: 10));
+                    final date = await showDatePicker(
+                      context: context,
+                      initialDate: initial,
+                      firstDate: DateTime(now.year, now.month, now.day),
+                      lastDate: now.add(const Duration(days: 365)),
+                    );
+                    if (date == null || !context.mounted) return;
+                    final time = await showTimePicker(
+                      context: context,
+                      initialTime: TimeOfDay.fromDateTime(initial),
+                    );
+                    if (time == null || !context.mounted) return;
+                    final selected = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+                    if (!selected.isAfter(DateTime.now())) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('زمان انتشار باید در آینده باشد.')),
+                      );
+                      return;
+                    }
+                    setSheetState(() => scheduledAt = selected);
+                  },
+                  icon: const Icon(Icons.schedule_rounded),
+                  label: Text(scheduledAt == null
+                    ? 'زمان‌بندی انتشار (اختیاری)'
+                    : 'انتشار: ${MaterialLocalizations.of(context).formatMediumDate(scheduledAt!)}، ${TimeOfDay.fromDateTime(scheduledAt!).format(context)}'),
+                ),
+                if (scheduledAt != null)
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: TextButton.icon(
+                      onPressed: () => setSheetState(() => scheduledAt = null),
+                      icon: const Icon(Icons.close_rounded, size: 16),
+                      label: const Text('حذف زمان‌بندی؛ ذخیره به‌صورت پیش‌نویس'),
+                    ),
+                  ),
+                const SizedBox(height: 12),
                 TextFormField(controller: imageUrl, keyboardType: TextInputType.url,
                   decoration: const InputDecoration(labelText: 'نشانی تصویر (اختیاری)', hintText: 'https://...', border: OutlineInputBorder()),
                   validator: (v) {
@@ -103,7 +144,7 @@ class _AdminOfficialAnnouncementsScreenState extends State<AdminOfficialAnnounce
                     if (formKey.currentState?.validate() != true) return;
                     Navigator.pop(sheetContext, true);
                   },
-                  icon: const Icon(Icons.save_outlined), label: const Text('ذخیره پیش‌نویس')),
+                  icon: const Icon(Icons.save_outlined), label: Text(scheduledAt == null ? 'ذخیره پیش‌نویس' : 'ذخیره و زمان‌بندی')),
               ],
             )),
           ),
@@ -113,9 +154,9 @@ class _AdminOfficialAnnouncementsScreenState extends State<AdminOfficialAnnounce
     if (saved == true) {
       try {
         await OfficialAnnouncementService.saveDraft(
-          title: title.text, body: body.text, priority: priority, actionUrl: actionUrl.text, imageUrl: imageUrl.text);
+          title: title.text, body: body.text, priority: priority, actionUrl: actionUrl.text, imageUrl: imageUrl.text, scheduledAt: scheduledAt);
         await _load();
-        if (mounted) _toast('پیش‌نویس ذخیره شد.');
+        if (mounted) _toast(scheduledAt == null ? 'پیش‌نویس ذخیره شد.' : 'اطلاعیه برای زمان انتخاب‌شده زمان‌بندی شد.');
       } catch (error) {
         if (mounted) _toast('ذخیره پیش‌نویس ناموفق بود: $error');
       }
@@ -142,6 +183,28 @@ class _AdminOfficialAnnouncementsScreenState extends State<AdminOfficialAnnounce
       if (mounted) _toast('اعلان برای ${result['recipients'] ?? 0} کاربر در صف ثبت شد.');
     } catch (error) {
       if (mounted) _toast('ارسال انجام نشد: $error');
+    }
+  }
+
+  Future<void> _cancelScheduled(Map<String, dynamic> campaign) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('لغو زمان‌بندی؟'),
+        content: Text('زمان‌بندی اطلاعیه «${campaign['title']}» لغو و به وضعیت لغوشده منتقل شود؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('بازگشت')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('لغو زمان‌بندی')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await OfficialAnnouncementService.cancelScheduled(campaign['id'].toString());
+      await _load();
+      if (mounted) _toast('زمان‌بندی اطلاعیه لغو شد.');
+    } catch (error) {
+      if (mounted) _toast('لغو زمان‌بندی ناموفق بود: $error');
     }
   }
 
@@ -252,6 +315,20 @@ class _AdminOfficialAnnouncementsScreenState extends State<AdminOfficialAnnounce
                             const SizedBox(height: 8),
                             Text(campaign['body']?.toString() ?? '', maxLines: 3, overflow: TextOverflow.ellipsis,
                               style: TextStyle(height: 1.6, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                            if (status == 'scheduled' && campaign['scheduled_at'] != null) ...[
+                              const SizedBox(height: 6),
+                              Builder(builder: (context) {
+                                final scheduled = DateTime.parse(campaign['scheduled_at'].toString()).toLocal();
+                                return Row(children: [
+                                  Icon(Icons.schedule_rounded, size: 15, color: Theme.of(context).colorScheme.primary),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'انتشار در ${MaterialLocalizations.of(context).formatMediumDate(scheduled)}، ${TimeOfDay.fromDateTime(scheduled).format(context)}',
+                                    style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w700),
+                                  ),
+                                ]);
+                              }),
+                            ],
                             const SizedBox(height: 12),
                             Row(children: [
                               Icon(Icons.people_alt_outlined, size: 16, color: Theme.of(context).colorScheme.onSurfaceVariant),
@@ -264,7 +341,9 @@ class _AdminOfficialAnnouncementsScreenState extends State<AdminOfficialAnnounce
                                   onPressed: () => _showMetrics(campaign),
                                   icon: const Icon(Icons.analytics_outlined),
                                 ),
-                              if (!published && status != 'cancelled')
+                              if (status == 'scheduled')
+                                IconButton(tooltip: 'لغو زمان‌بندی', onPressed: () => _cancelScheduled(campaign), icon: const Icon(Icons.event_busy_outlined)),
+                              if (!published && status != 'cancelled' && status != 'scheduled')
                                 TextButton.icon(onPressed: () => _publish(campaign),
                                   icon: const Icon(Icons.campaign_outlined), label: const Text('ارسال فوری')),
                             ]),
