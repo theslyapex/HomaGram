@@ -746,6 +746,10 @@ class _ChatScreenState extends State<ChatScreen> {
     if (viewCountsChannel != null) MessagingService.removeChannel(viewCountsChannel);
     final presenceChannel = _presenceChannel;
     if (presenceChannel != null) MessagingService.removeChannel(presenceChannel);
+    final watchInviteChannel = _watchInviteChannel;
+    if (watchInviteChannel != null) ReelWatchService.removeChannel(watchInviteChannel);
+    final incomingWatchChannel = _incomingWatchChannel;
+    if (incomingWatchChannel != null) ReelWatchService.removeChannel(incomingWatchChannel);
     super.dispose();
   }
 
