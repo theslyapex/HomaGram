@@ -949,6 +949,12 @@ class MessagingService {
           table: 'conversations',
           callback: (_) => onChange(),
         )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'message_receipts',
+          callback: (_) => onChange(),
+        )
         .subscribe();
   }
 
