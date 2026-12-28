@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Configure HomaGram Android permissions, Firebase metadata and notification resources."""
+"""Configure HomaGram Android permissions, Flutter v2 embedding and notification resources."""
 from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
@@ -10,11 +10,14 @@ android_ns = "http://schemas.android.com/apk/res"
 ET.register_namespace("android", android_ns)
 android = f"{{{android_ns}}}"
 
+
 def local_name(element: ET.Element) -> str:
     return element.tag.rsplit("}", 1)[-1]
 
+
 def direct_children(parent: ET.Element, tag_name: str):
     return [item for item in list(parent) if local_name(item) == tag_name]
+
 
 def set_metadata(application: ET.Element, name: str, value: str) -> None:
     item = next((entry for entry in direct_children(application, "meta-data")
@@ -23,6 +26,7 @@ def set_metadata(application: ET.Element, name: str, value: str) -> None:
         item = ET.SubElement(application, "meta-data")
         item.set(android + "name", name)
     item.set(android + "value", value)
+
 
 def write_notification_resources() -> None:
     drawable, values, raw = res / "drawable", res / "values", res / "raw"
@@ -45,6 +49,7 @@ def write_notification_resources() -> None:
         """<resources xmlns:tools="http://schemas.android.com/tools"
     tools:keep="@drawable/ic_stat_homagram" />
 """, encoding="utf-8")
+
 
 def main() -> int:
     if not manifest.exists():
@@ -70,12 +75,15 @@ def main() -> int:
     if application is None:
         print("application element not found in AndroidManifest.xml", file=sys.stderr)
         return 1
+
+    # Flutter 3.35+ requires the v2 embedding marker in the app manifest.
+    # Explicitly set it here so generated scaffolds and merged manifests stay valid.
+    set_metadata(application, "flutterEmbedding", "2")
+
     activities = direct_children(application, "activity")
     activity = next((item for item in activities
                      if item.get(android + "name", "").endswith("MainActivity")), None)
     if activity is None:
-        # Some Flutter templates change the activity class name. Fall back to
-        # the activity that owns the MAIN/LAUNCHER intent filter.
         for candidate in activities:
             actions = {
                 node.get(android + "name")
@@ -96,6 +104,7 @@ def main() -> int:
     if activity is None:
         print("No Android activity found in AndroidManifest.xml", file=sys.stderr)
         return 1
+
     configured = any(
         data.get(android + "scheme") == "homagram"
         for intent in activity.findall("intent-filter")
@@ -107,6 +116,7 @@ def main() -> int:
         ET.SubElement(intent, "category").set(android + "name", "android.intent.category.DEFAULT")
         ET.SubElement(intent, "category").set(android + "name", "android.intent.category.BROWSABLE")
         ET.SubElement(intent, "data").set(android + "scheme", "homagram")
+
     application.set(android + "label", "HomaGram")
     application.set(android + "icon", "@mipmap/ic_launcher")
     application.attrib.pop(android + "roundIcon", None)
@@ -118,15 +128,28 @@ def main() -> int:
     set_metadata(application, "com.google.firebase.messaging.default_notification_channel_id",
                  "homagram_general")
     cropper_name = "com.yalantis.ucrop.UCropActivity"
-    if not any(item.get(android + "name") == cropper_name for item in direct_children(application, "activity")):
+    if not any(item.get(android + "name") == cropper_name
+               for item in direct_children(application, "activity")):
         cropper = ET.SubElement(application, "activity")
         cropper.set(android + "name", cropper_name)
         cropper.set(android + "screenOrientation", "portrait")
         cropper.set(android + "theme", "@style/Theme.AppCompat.Light.NoActionBar")
+
     write_notification_resources()
     tree.write(manifest, encoding="utf-8", xml_declaration=True)
-    print(f"Configured {manifest}, HomaGram notification icon, color and default channel.")
+
+    # Fail fast with an actionable diagnostic if the v2 marker is ever removed.
+    check = ET.parse(manifest).getroot()
+    app = next((item for item in direct_children(check, "application")), None)
+    embedding = next((item for item in direct_children(app, "meta-data")
+                      if item.get(android + "name") == "flutterEmbedding"), None)
+    if embedding is None or embedding.get(android + "value") != "2":
+        print("Android manifest must declare flutterEmbedding=2.", file=sys.stderr)
+        return 1
+
+    print(f"Configured {manifest}: Flutter embedding v2 and HomaGram notification resources.")
     return 0
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

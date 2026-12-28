@@ -1,0 +1,69 @@
+name: HomaGram Android Test APK
+on:
+  push:
+    branches:
+      - build/reel-watch-party-test
+
+permissions:
+  contents: read
+
+concurrency:
+  group: homagram-android-test-apk
+  cancel-in-progress: true
+
+jobs:
+  build-test-apk:
+    name: Verify and build installable test APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.35.7'
+          cache: true
+      - name: Generate clean Android platform scaffold
+        run: |
+          rm -rf android
+          flutter create --platforms=android --project-name homagram --org com.homagram .
+      - name: Configure Android manifest
+        run: python3 tool/configure_android_manifest.py
+      - name: Configure Android build
+        run: python3 tool/configure_android_build.py
+      - name: Configure Firebase Android
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: python3 tool/configure_firebase.py
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Generate Android launcher icons
+        run: dart run flutter_launcher_icons
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+      - name: Test
+        run: flutter test
+      - name: Build installable debug APK
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          test -n "$SUPABASE_URL" || (echo "Missing GitHub Actions variable: SUPABASE_URL" && exit 1)
+          test -n "$SUPABASE_PUBLISHABLE_KEY" || (echo "Missing GitHub Actions variable: SUPABASE_PUBLISHABLE_KEY" && exit 1)
+          flutter build apk --debug \
+            --build-name="0.2.${GITHUB_RUN_NUMBER}" \
+            --build-number="${GITHUB_RUN_NUMBER}" \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+      - name: Upload test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: homagram-android-test-apk-${{ github.run_number }}
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
