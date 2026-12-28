@@ -1028,8 +1028,8 @@ class _ChatScreenState extends State<ChatScreen> {
     String dateLabel(DateTime? value) {
       if (value == null) return '—';
       return isFa
-          ? '\${persianDate(value)}، \${persianTime(value)}'
-          : '\${value.year}/\${value.month.toString().padLeft(2, '0')}/\${value.day.toString().padLeft(2, '0')} \${value.hour.toString().padLeft(2, '0')}:\${value.minute.toString().padLeft(2, '0')}';
+          ? '${persianDate(value)}، ${persianTime(value)}'
+          : '${value.year}/${value.month.toString().padLeft(2, '0')}/${value.day.toString().padLeft(2, '0')} ${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
     }
     await showModalBottomSheet<void>(
       context: context, useSafeArea: true, showDragHandle: true,
@@ -1053,11 +1053,11 @@ class _ChatScreenState extends State<ChatScreen> {
                       Row(children: [
                         Expanded(child: _channelStatTile(context: sheetContext,
                           icon: Icons.people_alt_outlined,
-                          label: isFa ? 'اعضای فعلی' : 'Members', value: '\$memberCount')),
+                          label: isFa ? 'اعضای فعلی' : 'Members', value: '$memberCount')),
                         const SizedBox(width: 10),
                         Expanded(child: _channelStatTile(context: sheetContext,
                           icon: Icons.forum_outlined,
-                          label: isFa ? 'پیام‌های منتشرشده' : 'Published messages', value: '\$messageCount')),
+                          label: isFa ? 'پیام‌های منتشرشده' : 'Published messages', value: '$messageCount')),
                       ]),
                       const SizedBox(height: 10),
                       _channelStatTile(context: sheetContext,
