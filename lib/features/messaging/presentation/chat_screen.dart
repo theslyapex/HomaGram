@@ -990,6 +990,95 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
 
+  Future<void> _showChannelEngagementSettings(String conversationId) async {
+    final isFa = Localizations.localeOf(context).languageCode == 'fa';
+    Map<String, dynamic> settings;
+    try {
+      settings = await MessagingService.loadChannelEngagementSettings(conversationId);
+    } catch (error) {
+      debugPrint('Channel engagement settings load failed: $error');
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(isFa ? 'بارگذاری تنظیمات کانال ناموفق بود.' : 'Could not load channel settings.'),
+      ));
+      return;
+    }
+    if (!mounted) return;
+    final welcomeController = TextEditingController(text: settings['welcome_message'] as String? ?? '');
+    final reactionsController = TextEditingController(
+      text: (settings['allowed_reactions'] as List? ?? const ['❤️','👍','😂','😮','😢','🔥']).join(', '),
+    );
+    var reactionsEnabled = settings['reactions_enabled'] as bool? ?? true;
+    final values = await showDialog<List<Object>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: Text(isFa ? 'خوشامدگویی و واکنش‌ها' : 'Welcome & reactions'),
+          content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Align(alignment: Alignment.centerRight, child: Text(
+              isFa ? 'پیام خوشامدگویی اعضای جدید' : 'New member welcome message',
+              style: const TextStyle(fontWeight: FontWeight.w700))),
+            const SizedBox(height: 8),
+            TextField(controller: welcomeController, minLines: 2, maxLines: 4, maxLength: 500,
+              decoration: InputDecoration(
+                hintText: isFa ? 'به کانال ما خوش آمدید...' : 'Welcome to our channel...',
+                border: const OutlineInputBorder())),
+            SwitchListTile(contentPadding: EdgeInsets.zero,
+              title: Text(isFa ? 'فعال بودن واکنش‌ها' : 'Enable reactions'),
+              value: reactionsEnabled,
+              onChanged: (value) => setDialogState(() => reactionsEnabled = value)),
+            Align(alignment: Alignment.centerRight, child: Text(
+              isFa ? 'واکنش‌های مجاز (با ویرگول جدا کنید)' : 'Allowed reactions (comma-separated)',
+              style: const TextStyle(fontWeight: FontWeight.w700))),
+            const SizedBox(height: 8),
+            TextField(controller: reactionsController, maxLines: 2,
+              decoration: const InputDecoration(
+                hintText: '❤️, 👍, 😂, 😮, 😢, 🔥',
+                border: OutlineInputBorder())),
+            const SizedBox(height: 6),
+            Text(isFa ? 'بین ۱ تا ۱۲ واکنش یکتا وارد کنید.' : 'Enter 1–12 unique reactions.',
+              style: Theme.of(dialogContext).textTheme.bodySmall),
+          ])),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(_t.cancel)),
+            FilledButton(onPressed: () {
+              final reactions = reactionsController.text.split(',')
+                  .map((value) => value.trim()).where((value) => value.isNotEmpty).toList();
+              if (welcomeController.text.length > 500 || reactions.isEmpty ||
+                  reactions.length > 12 || reactions.toSet().length != reactions.length ||
+                  reactions.any((value) => value.length > 16)) {
+                ScaffoldMessenger.of(dialogContext).showSnackBar(SnackBar(
+                  content: Text(isFa
+                    ? 'پیام حداکثر ۵۰۰ نویسه و واکنش‌ها باید ۱ تا ۱۲ مورد یکتا باشند.'
+                    : 'Use a welcome message up to 500 characters and 1–12 unique reactions.')));
+                return;
+              }
+              Navigator.pop(dialogContext, <Object>[
+                welcomeController.text, reactionsEnabled, reactions,
+              ]);
+            }, child: Text(_t.saveSettings)),
+          ],
+        ),
+      ),
+    );
+    welcomeController.dispose();
+    reactionsController.dispose();
+    if (values == null) return;
+    try {
+      await MessagingService.updateChannelEngagementSettings(
+        conversationId: conversationId,
+        welcomeMessage: values[0] as String,
+        reactionsEnabled: values[1] as bool,
+        allowedReactions: List<String>.from(values[2] as List),
+      );
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(isFa ? 'تنظیمات کانال ذخیره شد.' : 'Channel settings saved.')));
+    } catch (error) {
+      debugPrint('Channel engagement settings save failed: $error');
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(isFa ? 'ذخیره تنظیمات کانال ناموفق بود.' : 'Could not save channel settings.')));
+    }
+  }
+
   Future<void> _showChannelStatistics(
     String conversationId, int fallbackMemberCount,
   ) async {
@@ -2173,6 +2262,12 @@ class _ChatScreenState extends State<ChatScreen> {
                           );
                         }
                       },
+                    ),
+                  if (isChannel && canManage)
+                    IconButton(
+                      tooltip: isPersianUi ? 'خوشامدگویی و واکنش‌ها' : 'Welcome & reactions',
+                      icon: const Icon(Icons.waving_hand_outlined),
+                      onPressed: () => _showChannelEngagementSettings(widget.conversationId),
                     ),
                   if (isChannel && canManage)
                     IconButton(
