@@ -283,6 +283,9 @@ class _HomaGramAppState extends State<HomaGramApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _setPresence(state == AppLifecycleState.resumed);
+    if (state == AppLifecycleState.resumed) {
+      _syncPushRegistration();
+    }
   }
 
   void _showForegroundPush(RemoteMessage message) {

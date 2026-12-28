@@ -129,6 +129,9 @@ Deno.serve(async (req: Request) => {
       .eq("user_id", row.recipient_id);
     if (installationsError) throw installationsError;
     if (!installations?.length) {
+      console.warn("Push skipped: recipient has no registered installation IDs.", {
+        notificationType: String(row.type ?? ""),
+      });
       return Response.json({ sent: 0, reason: "no_registered_devices" }, { status: 200, headers: corsHeaders });
     }
 
@@ -195,7 +198,7 @@ Deno.serve(async (req: Request) => {
           },
           body: JSON.stringify({
             message: {
-              token,
+              fid: token,
               notification: {
                 title,
                 body,
@@ -234,6 +237,21 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    if (failures.length > 0) {
+      console.error("FCM delivery completed with failures.", {
+        notificationType: String(row.type ?? ""),
+        attempted: installations.length,
+        sent,
+        failed: failures.length,
+        failures,
+      });
+    } else {
+      console.info("FCM delivery completed.", {
+        notificationType: String(row.type ?? ""),
+        attempted: installations.length,
+        sent,
+      });
+    }
     return Response.json({ sent, failed: failures.length, failures }, {
       status: 200,
       headers: corsHeaders,
