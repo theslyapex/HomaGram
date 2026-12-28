@@ -245,6 +245,9 @@ class _ChatScreenState extends State<ChatScreen> {
           _applyChannelMessageViewCountUpdate,
         );
       }
+      if (row['kind'] == 'channel' && mounted) {
+        setState(() => _presenceLabel = '');
+      }
       if (row['kind'] == 'direct') {
         await _loadPeerIdentity();
         await _checkIncomingReelWatchInvite();
@@ -1255,7 +1258,10 @@ class _ChatScreenState extends State<ChatScreen> {
         return row['is_online'] == true && last != null && now.difference(last).inMinutes < 2;
       }).length;
       String label;
-      if (info['kind'] == 'group') {
+      if (info['kind'] == 'channel') {
+        // Channels are broadcast identities, not people with a last-seen state.
+        label = '';
+      } else if (info['kind'] == 'group') {
         label = online > 0 ? _t.onlinePeopleCount('$online') : _t.group;
       } else if (online > 0) {
         label = _t.online;
@@ -2483,6 +2489,14 @@ class _ChatScreenState extends State<ChatScreen> {
                         await _loadConversationMetadata();
                         if (sheetContext.mounted) Navigator.pop(sheetContext);
                       },
+                    ),
+                  if (isChannel && myRole == 'owner' && !_isVerifiedChannel)
+                    IconButton(
+                      tooltip: 'درخواست تیک آبی کانال',
+                      icon: const Icon(Icons.verified_outlined, color: Color(0xFF1687F8)),
+                      onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (_) => VerificationRequestScreen(conversationId: widget.conversationId),
+                      )),
                     ),
                   if (isChannel && canManage)
                     IconButton(
