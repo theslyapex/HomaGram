@@ -37,9 +37,6 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
   bool _sessionEnded = false;
   String? _error;
   int _lastSequence = -1;
-  Timer? _positionTimer;
-
-  String get _uid => _client.auth.currentUser!.id;
   Map<String, dynamic>? get _current =>
       _reels.isEmpty || _index >= _reels.length ? null : _reels[_index];
 
@@ -301,6 +298,52 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
     );
   }
 
+  Future<void> _showHistory() async {
+    try {
+      final history = await ReelWatchService.loadHistory(widget.sessionId);
+      if (!mounted) return;
+      final ids = history.map((row) => row['post_id'] as String).toList();
+      final posts = ids.isEmpty ? <dynamic>[] : await _client.from('posts')
+          .select('id,author_username,caption')
+          .inFilter('id', ids);
+      final byId = {for (final row in posts) row['id'] as String: row};
+      if (!mounted) return;
+      await showModalBottomSheet<void>(
+        context: context,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (sheetContext) => SizedBox(
+          height: MediaQuery.of(sheetContext).size.height * .6,
+          child: Column(children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('تاریخچه تماشای مشترک',
+                style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
+            ),
+            Expanded(child: history.isEmpty
+              ? const Center(child: Text('هنوز ریلزی تماشا نشده است.'))
+              : ListView.builder(
+                  itemCount: history.length,
+                  itemBuilder: (context, index) {
+                    final row = history[index];
+                    final post = byId[row['post_id']];
+                    return ListTile(
+                      leading: const CircleAvatar(child: Icon(Icons.play_arrow_rounded)),
+                      title: Text(post?['author_username'] == null
+                        ? 'ریلز حذف‌شده یا در دسترس نیست'
+                        : '@${post['author_username']}'),
+                      subtitle: Text(post?['caption'] as String? ?? ''),
+                    );
+                  },
+                )),
+          ]),
+        ),
+      );
+    } catch (error) {
+      if (mounted) _snack('دریافت تاریخچه ناموفق بود: $error');
+    }
+  }
+
   void _snack(String message) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
@@ -315,7 +358,6 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _positionTimer?.cancel();
     if (_channel != null) unawaited(ReelWatchService.removeChannel(_channel!));
     _video?.dispose();
     _pageController.dispose();
@@ -387,6 +429,8 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
                 style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900))),
               IconButton(onPressed: _openChat,
                 tooltip: 'گفت‌وگو', icon: const Icon(Icons.chat_bubble_outline, color: Colors.white)),
+              IconButton(onPressed: _showHistory,
+                tooltip: 'تاریخچه', icon: const Icon(Icons.history_rounded, color: Colors.white)),
               IconButton(onPressed: () async {
                 await ReelWatchService.leaveSession(widget.sessionId);
                 if (mounted) Navigator.pop(context);
@@ -453,6 +497,7 @@ class _WatchChatSheetState extends State<_WatchChatSheet> {
   final _controller = TextEditingController();
   bool _sending = false;
   int _refreshKey = 0;
+  RealtimeChannel? _messagesChannel;
 
   Future<List<Map<String, dynamic>>> _load() async {
     final rows = await Supabase.instance.client.from('messages')
@@ -483,6 +528,9 @@ class _WatchChatSheetState extends State<_WatchChatSheet> {
   @override
   void dispose() {
     _controller.dispose();
+    if (_messagesChannel != null) {
+      unawaited(Supabase.instance.client.removeChannel(_messagesChannel!));
+    }
     super.dispose();
   }
 
