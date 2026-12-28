@@ -16,6 +16,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/messaging_service.dart';
 import '../../home/presentation/shared_post_screen.dart';
+import '../../home/data/reel_watch_service.dart';
+import '../../home/presentation/reel_watch_party_screen.dart';
 import '../../home/presentation/public_profile_screen.dart';
 import '../../../core/utils/persian_date.dart';
 import '../../../l10n/generated/app_localizations.dart';
@@ -43,6 +45,9 @@ class _ChatScreenState extends State<ChatScreen> {
   RealtimeChannel? _channel;
   RealtimeChannel? _channelViewCountsChannel;
   RealtimeChannel? _presenceChannel;
+  RealtimeChannel? _watchInviteChannel;
+  bool _watchInvitePrompted = false;
+  bool _watchSessionOpened = false;
   String _presenceLabel = '';
   bool _loading = true;
   bool _sending = false;
@@ -238,7 +243,10 @@ class _ChatScreenState extends State<ChatScreen> {
           _applyChannelMessageViewCountUpdate,
         );
       }
-      if (row['kind'] == 'direct') await _loadPeerIdentity();
+      if (row['kind'] == 'direct') {
+        await _loadPeerIdentity();
+        await _checkIncomingReelWatchInvite();
+      }
     } catch (error) {
       debugPrint('Conversation metadata unavailable: $error');
     }
@@ -259,6 +267,106 @@ class _ChatScreenState extends State<ChatScreen> {
       });
     } catch (error) {
       debugPrint('Direct peer profile load failed: $error');
+    }
+  }
+
+  Future<void> _startReelWatchInvite() async {
+    if (_conversationKind != 'direct' || _peerUserId == null) return;
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('دعوت به تماشای دونفره'),
+        content: const Text(
+          'با شروع نشست، هر دو نفر می‌توانید پخش و جابه‌جایی ریلزها را کنترل کنید. '
+          'هر لایکی که یکی از شما در نشست ثبت کند، برای هر دو حساب ذخیره می‌شود. '
+          'تماس صوتی در این نسخه وجود ندارد. با ارسال دعوت موافقید؟',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(_t.cancel)),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('ارسال دعوت')),
+        ],
+      ),
+    );
+    if (accepted != true || !mounted) return;
+    try {
+      final sessionId = await ReelWatchService.createInvite(widget.conversationId);
+      _watchSessionOpened = false;
+      _watchInviteChannel = ReelWatchService.watchSession(
+        sessionId: sessionId,
+        onSnapshot: (row) {
+          if (!mounted || _watchSessionOpened || row['status'] != 'active') return;
+          _watchSessionOpened = true;
+          _watchInviteChannel?.unsubscribe();
+          Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (_) => ReelWatchPartyScreen(
+              sessionId: sessionId,
+              conversationId: widget.conversationId,
+            ),
+          ));
+        },
+        onEvent: (_) {},
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('دعوت ارسال شد؛ پس از پذیرش، تماشای مشترک آغاز می‌شود.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('ارسال دعوت ناموفق بود: $error')),
+      );
+    }
+  }
+
+  Future<void> _checkIncomingReelWatchInvite() async {
+    if (_watchInvitePrompted || _conversationKind != 'direct') return;
+    _watchInvitePrompted = true;
+    try {
+      final invites = await ReelWatchService.loadPendingInvites();
+      final uid = Supabase.instance.client.auth.currentUser?.id;
+      final matches = invites.where((item) =>
+        item.invitedUserId == uid &&
+        item.conversationId == widget.conversationId &&
+        item.status == 'pending').toList();
+      if (matches.isEmpty || !mounted) return;
+      final invite = matches.first;
+      final accepted = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('دعوت به تماشای دونفره'),
+          content: const Text(
+            'همراه شما می‌خواهد ریلزها را هم‌زمان تماشا کنید. '
+            'هر دو نفر می‌توانید ویدئو را کنترل کنید و هر لایکی که یکی ثبت کند '
+            'برای هر دو حساب ذخیره می‌شود. تماس صوتی فعال نمی‌شود. '
+            'با پذیرش، با ثبت لایک مشترک موافقت می‌کنید.',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('رد دعوت')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('پذیرش و ورود')),
+          ],
+        ),
+      );
+      await ReelWatchService.respondToInvite(
+        sessionId: invite.id,
+        accept: accepted == true,
+      );
+      if (accepted == true && mounted) {
+        await Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => ReelWatchPartyScreen(
+            sessionId: invite.id,
+            conversationId: widget.conversationId,
+          ),
+        ));
+      }
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('بررسی دعوت تماشای دونفره ناموفق بود: $error')),
+      );
     }
   }
 
@@ -707,6 +815,12 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               ]
             : [
+          if (_conversationKind == 'direct' && _peerUserId != null)
+            HomaGramSpringPress(child: IconButton(
+              tooltip: 'تماشای دونفره',
+              onPressed: _startReelWatchInvite,
+              icon: const Icon(Icons.people_alt_outlined),
+            )),
           HomaGramSpringPress(child: IconButton(
             tooltip: _t.starredMessages,
             onPressed: _showStarredMessages,
