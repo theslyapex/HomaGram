@@ -533,6 +533,52 @@ begin
 end;
 $$;
 
+create or replace function private.end_reel_watch_sessions_on_block()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  v_session record;
+  v_sequence bigint;
+begin
+  for v_session in
+    select s.id, s.invited_by, s.invited_user_id, s.current_post_id
+    from public.reel_watch_sessions s
+    where s.status in ('pending','active')
+      and (
+        (s.invited_by = new.blocker_id and s.invited_user_id = new.blocked_id)
+        or (s.invited_by = new.blocked_id and s.invited_user_id = new.blocker_id)
+      )
+    for update
+  loop
+    update public.reel_watch_sessions
+      set status = 'ended', ended_at = now(), end_reason = 'blocked',
+          is_playing = false, last_activity_at = now(),
+          event_sequence = event_sequence + 1
+      where id = v_session.id
+      returning event_sequence into v_sequence;
+
+    insert into public.reel_watch_session_events
+      (session_id, event_sequence, client_event_id, actor_id, event_type, post_id, payload)
+    values (
+      v_session.id, v_sequence, gen_random_uuid(), new.blocker_id,
+      'session_ended', v_session.current_post_id,
+      jsonb_build_object('reason', 'blocked')
+    );
+  end loop;
+  return new;
+end;
+$;
+
+revoke all on function private.end_reel_watch_sessions_on_block() from public, anon;
+
+drop trigger if exists end_reel_watch_sessions_after_block on public.user_blocks;
+create trigger end_reel_watch_sessions_after_block
+after insert on public.user_blocks
+for each row execute function private.end_reel_watch_sessions_on_block();
+
 -- Public RPC wrappers are SECURITY INVOKER; privileged checks live in private functions.
 create or replace function public.create_reel_watch_invite(p_conversation_id uuid)
 returns uuid language sql security invoker set search_path = ''
