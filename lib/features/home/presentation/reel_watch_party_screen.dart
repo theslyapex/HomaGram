@@ -35,6 +35,7 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
   bool _applyingRemote = false;
   bool _liked = false;
   bool _sessionEnded = false;
+  Timer? _positionTimer;
   String? _error;
   int _lastSequence = -1;
   Map<String, dynamic>? get _current =>
@@ -237,6 +238,12 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
             await controller.seekTo(Duration(milliseconds: positionMs));
           }
         }
+        if (action == 'play') {
+          _startPositionSync();
+        } else if (action == 'pause') {
+          _positionTimer?.cancel();
+          _positionTimer = null;
+        }
       }
     } catch (error) {
       if (mounted) _snack('همگام‌سازی انجام نشد: $error');
@@ -256,8 +263,20 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
     await _sendState(direction, postId: _reels[index]['id'] as String);
   }
 
+  void _startPositionSync() {
+    _positionTimer?.cancel();
+    _positionTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      final controller = _video;
+      if (!mounted || _busy || _sessionEnded ||
+          controller == null || !controller.value.isInitialized ||
+          !controller.value.isPlaying) return;
+      unawaited(_sendState('seek',
+        positionMs: controller.value.position.inMilliseconds));
+    });
+  }
+
   Future<void> _navigate(int direction) async {
-    final next = (_index + direction).clamp(0, _reels.length - 1);
+    final next = (_index + direction).clamp(0, _reels.length - 1).toInt();
     if (next == _index) return;
     await _sendState(
       direction > 0 ? 'next' : 'previous',
@@ -351,6 +370,7 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      _positionTimer?.cancel();
       unawaited(_video?.pause());
     }
   }
@@ -358,6 +378,7 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _positionTimer?.cancel();
     if (_channel != null) unawaited(ReelWatchService.removeChannel(_channel!));
     _video?.dispose();
     _pageController.dispose();
