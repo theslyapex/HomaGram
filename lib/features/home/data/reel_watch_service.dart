@@ -161,7 +161,7 @@ class ReelWatchService {
         .eq('session_id', sessionId)
         .gt('event_sequence', afterSequence)
         .order('event_sequence')
-        .limit(limit.clamp(1, 200));
+        .limit(limit.clamp(1, 200).toInt());
     return rows.map((row) => Map<String, dynamic>.from(row)).toList();
   }
 
