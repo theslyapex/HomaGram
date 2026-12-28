@@ -195,7 +195,7 @@ Deno.serve(async (req: Request) => {
           },
           body: JSON.stringify({
             message: {
-              token,
+              fid: token,
               notification: {
                 title,
                 body,
