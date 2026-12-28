@@ -38,7 +38,19 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
       final rows = await MessagingService.searchPublicCommunities(
         query: _search.text,
         kind: _filter,
+        limit: _pageSize,
+        offset: 0,
       );
+      await Future.wait(rows.map((item) async {
+        final photoPath = item['photo_path'] as String?;
+        if (photoPath == null || photoPath.isEmpty) return;
+        try {
+          item['photo_url'] = await Supabase.instance.client.storage
+              .from('conversation-photos').createSignedUrl(photoPath, 3600);
+        } catch (_) {
+          item['photo_url'] = null;
+        }
+      }));
       if (!mounted) return;
       setState(() { _communities = rows; _offset = rows.length; _hasMore = rows.length == _pageSize; _loading = false; _loadingMore = false; _error = null; });
     } catch (_) {
@@ -52,6 +64,16 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
     setState(() => _loadingMore = true);
     try {
       final rows = await MessagingService.searchPublicCommunities(query: _search.text, kind: _filter, limit: _pageSize, offset: _offset);
+      await Future.wait(rows.map((item) async {
+        final photoPath = item['photo_path'] as String?;
+        if (photoPath == null || photoPath.isEmpty) return;
+        try {
+          item['photo_url'] = await Supabase.instance.client.storage
+              .from('conversation-photos').createSignedUrl(photoPath, 3600);
+        } catch (_) {
+          item['photo_url'] = null;
+        }
+      }));
       if (!mounted) return;
       setState(() { _communities = [..._communities, ...rows]; _offset += rows.length; _hasMore = rows.length == _pageSize; _loadingMore = false; });
     } catch (_) { if (mounted) setState(() => _loadingMore = false); }
@@ -476,7 +498,8 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
                                     backgroundColor: isGroup
                                         ? const Color(0xFF7356C8).withValues(alpha: .16)
                                         : const Color(0xFF20B8B0).withValues(alpha: .16),
-                                    child: Icon(
+                                    backgroundImage: photoUrl == null ? null : NetworkImage(photoUrl),
+                                    child: photoUrl != null ? null : Icon(
                                       isGroup ? Icons.groups_rounded : Icons.campaign_rounded,
                                       color: isGroup ? const Color(0xFF9B83FF) : const Color(0xFF20B8B0),
                                     ),
