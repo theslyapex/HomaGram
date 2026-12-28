@@ -33,6 +33,9 @@ create table if not exists private.moderation_cases (
     )
 );
 
+create index if not exists conversations_admin_moderation_activity_idx
+  on public.conversations (updated_at desc, id);
+
 create index if not exists moderation_cases_conversation_created_idx
   on private.moderation_cases (conversation_id, created_at desc);
 create index if not exists moderation_cases_status_created_idx
@@ -95,14 +98,22 @@ begin
   ), member_stats as (
     select cm.conversation_id,
            count(*)::bigint as member_count,
-           coalesce(array_agg(
-             case when p.username is not null then '@' || p.username
-                  else coalesce(p.display_name, 'کاربر') end
-             order by coalesce(p.username, p.display_name)
-           ), array[]::text[]) as participant_labels
+           (
+             select coalesce(array_agg(label order by sort_key), array[]::text[])
+             from (
+               select case when p.username is not null then '@' || p.username
+                           else coalesce(p.display_name, 'کاربر') end as label,
+                      coalesce(p.username, p.display_name, '') as sort_key
+               from public.conversation_members cm2
+               left join public.profiles p on p.id = cm2.user_id
+               where cm2.conversation_id = cm.conversation_id
+                 and cm2.left_at is null
+               order by coalesce(p.username, p.display_name, '')
+               limit 5
+             ) preview_members
+           ) as participant_labels
     from public.conversation_members cm
     join page pg on pg.id = cm.conversation_id
-    left join public.profiles p on p.id = cm.user_id
     where cm.left_at is null
     group by cm.conversation_id
   ), message_stats as (
