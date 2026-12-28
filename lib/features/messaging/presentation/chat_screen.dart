@@ -1178,7 +1178,7 @@ class _ChatScreenState extends State<ChatScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (_replyToId != null)
+                  if (_replyToId != null && _canSendText)
                     Container(
                       width: double.infinity,
                       margin: const EdgeInsets.only(bottom: 7),
@@ -2612,13 +2612,12 @@ class _ChatScreenState extends State<ChatScreen> {
                         builder: (dialogContext) => AlertDialog(
                           title: Text(_t.regularMemberPermissions),
                           content: const Text(
-                            'ارسال پیام، ویس و فایل در کانال فقط برای مالک و مدیران فعال است. '
-                            'اعضای عادی امکان انتشار محتوا ندارند.',
+                            '${_t.channelAdminsAlwaysCanSend}',
                           ),
                           actions: [
                             TextButton(
                               onPressed: () => Navigator.pop(dialogContext),
-                              child: Text(_t.close),
+                              child: Text(_t.cancel),
                             ),
                           ],
                         ),
