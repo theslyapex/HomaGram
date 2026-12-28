@@ -299,6 +299,21 @@ class MessagingService {
     });
   }
 
+  static Future<List<dynamic>> _loadChannelMessageViewCounts(
+    List<String> messageIds,
+  ) async {
+    try {
+      final result = await _client.rpc('get_channel_message_view_counts', params: {
+        'p_message_ids': messageIds,
+      });
+      return result is List ? result : <dynamic>[];
+    } catch (error) {
+      // Keep chat loading available while an older backend is awaiting migration.
+      debugPrint('Channel message view counts unavailable: $error');
+      return <dynamic>[];
+    }
+  }
+
   static Future<List<Map<String, dynamic>>> loadMessages(
     String conversationId,
   ) async {
@@ -346,9 +361,7 @@ class MessagingService {
           ? Future<List<dynamic>>.value(<dynamic>[])
           : _client.from('profiles')
               .select('id,display_name,username').inFilter('id', deletedByIds),
-      _client.rpc('get_channel_message_view_counts', params: {
-        'p_message_ids': ids,
-      }),
+      _loadChannelMessageViewCounts(ids),
     ]);
 
     final replyRows = metadata[0] as List;
