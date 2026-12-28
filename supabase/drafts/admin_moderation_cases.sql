@@ -328,3 +328,78 @@ grant execute on function public.admin_open_moderation_case(uuid, text, text) to
 grant execute on function public.admin_decide_moderation_case(uuid, boolean, text) to authenticated;
 grant execute on function public.admin_read_case_messages(uuid, integer, integer) to authenticated;
 grant execute on function public.admin_close_moderation_case(uuid, text) to authenticated;
+
+
+-- Case queue: exposes case metadata and workflow state only, never message bodies.
+create or replace function private.admin_list_moderation_cases(
+  p_status text default null,
+  p_limit integer default 50,
+  p_offset integer default 0
+)
+returns table (
+  case_id uuid,
+  conversation_id uuid,
+  message_report_id uuid,
+  category text,
+  reason text,
+  status text,
+  created_by uuid,
+  creator_username text,
+  creator_display_name text,
+  approved_by uuid,
+  approver_username text,
+  approver_display_name text,
+  created_at timestamptz,
+  approved_at timestamptz,
+  access_expires_at timestamptz,
+  closed_at timestamptz,
+  access_log_count bigint
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if not private.is_admin() then
+    raise exception 'admin access required' using errcode = '42501';
+  end if;
+  if p_status is not null and p_status not in ('open', 'approved', 'denied', 'closed') then
+    raise exception 'invalid case status' using errcode = '22023';
+  end if;
+
+  return query
+  select c.id, c.conversation_id, c.message_report_id, c.category, c.reason,
+         c.status, c.created_by, creator.username, creator.display_name,
+         c.approved_by, approver.username, approver.display_name,
+         c.created_at, c.approved_at, c.access_expires_at, c.closed_at,
+         (select count(*) from private.moderation_case_access_logs l where l.case_id = c.id)
+  from private.moderation_cases c
+  left join public.profiles creator on creator.id = c.created_by
+  left join public.profiles approver on approver.id = c.approved_by
+  where p_status is null or c.status = p_status
+  order by c.created_at desc
+  limit least(greatest(coalesce(p_limit, 50), 1), 100)
+  offset greatest(coalesce(p_offset, 0), 0);
+end;
+$$;
+revoke all on function private.admin_list_moderation_cases(text, integer, integer) from public, anon;
+grant execute on function private.admin_list_moderation_cases(text, integer, integer) to authenticated;
+
+create or replace function public.admin_list_moderation_cases(
+  p_status text default null, p_limit integer default 50, p_offset integer default 0
+)
+returns table (
+  case_id uuid, conversation_id uuid, message_report_id uuid,
+  category text, reason text, status text, created_by uuid,
+  creator_username text, creator_display_name text, approved_by uuid,
+  approver_username text, approver_display_name text, created_at timestamptz,
+  approved_at timestamptz, access_expires_at timestamptz, closed_at timestamptz,
+  access_log_count bigint
+)
+language sql
+security invoker
+set search_path = ''
+as $$ select * from private.admin_list_moderation_cases(p_status, p_limit, p_offset); $$;
+revoke all on function public.admin_list_moderation_cases(text, integer, integer) from public, anon;
+grant execute on function public.admin_list_moderation_cases(text, integer, integer) to authenticated;
