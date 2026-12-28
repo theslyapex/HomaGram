@@ -30,10 +30,9 @@ class StoryHighlightService {
         .order('position');
     final storyIds = itemRows.map((r) => r['story_id'] as String).toSet().toList();
     if (storyIds.isEmpty) {
-      return highlights.map((h) => {
-        ...Map<String, dynamic>.from(h),
-        'stories': <Map<String, dynamic>>[],
-      }).toList();
+      // A deleted story cascades its highlight-item row. Never expose an
+      // empty collection to the widget, which requires a valid cover story.
+      return [];
     }
 
     final storyRows = await _client

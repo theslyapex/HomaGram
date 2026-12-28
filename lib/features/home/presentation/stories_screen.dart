@@ -2,6 +2,7 @@ import 'package:homagram/app/presentation/homagram_branding.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
@@ -805,12 +806,43 @@ class _StoriesStripState extends State<StoriesStrip> {
   AppLocalizations get _t => AppLocalizations.of(context)!;
   late Future<List<Map<String, dynamic>>> _future;
   String? _myAvatarUrl;
+  RealtimeChannel? _storiesChannel;
+  Timer? _refreshDebounce;
 
   @override
   void initState() {
     super.initState();
     _future = StoryService.loadActiveStories();
     _loadMyAvatar();
+    _subscribeToStoryChanges();
+  }
+
+  void _subscribeToStoryChanges() {
+    final client = AuthService.client;
+    final userId = client.auth.currentUser?.id;
+    if (userId == null) return;
+    _storiesChannel = client
+        .channel('home-stories-$userId')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'stories',
+          callback: (_) {
+            _refreshDebounce?.cancel();
+            _refreshDebounce = Timer(const Duration(milliseconds: 450), () {
+              if (mounted) _refresh();
+            });
+          },
+        )
+        .subscribe();
+  }
+
+  @override
+  void dispose() {
+    _refreshDebounce?.cancel();
+    final channel = _storiesChannel;
+    if (channel != null) AuthService.client.removeChannel(channel);
+    super.dispose();
   }
 
   Future<void> _loadMyAvatar() async {
