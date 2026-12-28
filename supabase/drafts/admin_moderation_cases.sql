@@ -175,8 +175,11 @@ begin
   if v_actor is null or not private.is_admin() then
     raise exception 'admin access required' using errcode = '42501';
   end if;
+  if p_approve is null then
+    raise exception 'approval decision is required' using errcode = '22023';
+  end if;
   if char_length(btrim(coalesce(p_reason, ''))) < 20 then
-    raise exception 'decision reason is required';
+    raise exception 'decision reason is required' using errcode = '22023';
   end if;
 
   select * into v_case
@@ -237,7 +240,8 @@ begin
 
   select * into v_case
   from private.moderation_cases
-  where id = p_case_id;
+  where id = p_case_id
+  for share;
 
   if not found or v_case.status <> 'approved'
      or v_case.access_expires_at is null
@@ -282,13 +286,18 @@ begin
     raise exception 'admin access required' using errcode = '42501';
   end if;
   if char_length(btrim(coalesce(p_reason, ''))) < 15 then
-    raise exception 'closure reason is required';
+    raise exception 'closure reason is required' using errcode = '22023';
   end if;
+  -- Only the case creator or its independent approver may close the case.
   update private.moderation_cases
   set status = 'closed', closed_by = v_actor, closed_at = now(),
       access_expires_at = now(), updated_at = now()
-  where id = p_case_id and status in ('open', 'approved');
-  if not found then raise exception 'active case not found'; end if;
+  where id = p_case_id
+    and status in ('open', 'approved')
+    and (created_by = v_actor or approved_by = v_actor);
+  if not found then
+    raise exception 'active case not found or caller is not assigned' using errcode = '42501';
+  end if;
   insert into private.moderation_case_access_logs(case_id, actor_id, action, reason)
   values (p_case_id, v_actor, 'case_closed', btrim(p_reason));
 end;
