@@ -43,5 +43,9 @@ jobs:
         run: |
           postgres_container="$(docker ps -q --filter 'ancestor=postgres:16' | head -n 1)"
           test -n "$postgres_container"
-          docker exec -i "$postgres_container" psql -U postgres -d homagram_test \
-            -v ON_ERROR_STOP=1 < supabase/drafts/tests/admin_moderation_cases_test.sql
+          docker exec "$postgres_container" mkdir -p /tmp/homagram-test/tests
+          docker cp supabase/drafts/admin_moderation_cases.sql "$postgres_container:/tmp/homagram-test/admin_moderation_cases.sql"
+          docker cp supabase/drafts/tests/admin_moderation_cases_test.sql "$postgres_container:/tmp/homagram-test/tests/admin_moderation_cases_test.sql"
+          docker exec "$postgres_container" psql -U postgres -d homagram_test \
+            -v ON_ERROR_STOP=1 \
+            -f /tmp/homagram-test/tests/admin_moderation_cases_test.sql
