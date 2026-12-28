@@ -104,14 +104,17 @@ begin
  jsonb_build_object('request_id',p_request_id,'status',p_status,'subject_type',v_subject,'conversation_id',v_conversation));
  insert into public.notifications(recipient_id,actor_id,type,entity_id,entity_type,message)
  values(v_user,(select auth.uid()),'verification_update',p_request_id,
- case when v_subject='channel' then 'channel' else 'profile' end,
+ case when v_subject='channel' then 'conversation' else 'profile' end,
  case p_status when 'approved' then 'درخواست تأیید شما پذیرفته شد.'
  when 'needs_info' then 'برای درخواست تأیید شما، اطلاعات بیشتری لازم است.'
  when 'rejected' then 'درخواست تأیید شما پذیرفته نشد.'
  else 'درخواست تأیید شما در حال بررسی است.' end);
 end $$;
 
-drop function if exists public.search_public_communities(text,text,integer,integer);\ndrop function if exists private.search_public_communities_impl(text,text,integer,integer);\n\ncreate function private.search_public_communities_impl(
+drop function if exists public.search_public_communities(text,text,integer,integer);
+drop function if exists private.search_public_communities_impl(text,text,integer,integer);
+
+create function private.search_public_communities_impl(
  p_query text default '', p_kind text default 'all', p_limit integer default 30, p_offset integer default 0
 ) returns table(
  conversation_id uuid, kind text, title text, slug text, description text,
