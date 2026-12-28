@@ -604,7 +604,6 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<String?> _requestMediaCaption({
     required String fileName,
-    required String mediaKind,
   }) async {
     final controller = TextEditingController();
     final caption = await showDialog<String>(
@@ -690,7 +689,6 @@ class _ChatScreenState extends State<ChatScreen> {
         final mime = _documentMime(ext);
         final caption = await _requestMediaCaption(
           fileName: picked.name,
-          mediaKind: mime.startsWith('audio/') ? 'audio' : 'file',
         );
         if (!mounted || caption == null) return;
         setState(() => _sending = true);
@@ -732,7 +730,6 @@ class _ChatScreenState extends State<ChatScreen> {
               ext == 'm4v' ? 'video/x-m4v' : 'video/mp4'));
       final caption = await _requestMediaCaption(
         fileName: file.name,
-        mediaKind: choice == 'image' || choice == 'timed_image' ? 'image' : 'video',
       );
       if (!mounted || caption == null) return;
       setState(() => _sending = true);
