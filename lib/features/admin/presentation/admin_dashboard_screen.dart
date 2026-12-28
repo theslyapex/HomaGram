@@ -7,6 +7,7 @@ import 'admin_user_detail_screen.dart';
 import 'admin_verification_screen.dart';
 import 'admin_moderation_screen.dart';
 import 'admin_communities_screen.dart';
+import 'admin_official_announcements_screen.dart';
 
 class AdminDashboardScreen extends StatelessWidget {
   const AdminDashboardScreen({super.key});
@@ -15,7 +16,7 @@ class AdminDashboardScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context)!;
     return DefaultTabController(
-    length: 8,
+    length: 9,
     child: Scaffold(
       appBar: AppBar(
         title: Text(t.adminTitle, style: TextStyle(fontWeight: FontWeight.w900)),
@@ -28,10 +29,11 @@ class AdminDashboardScreen extends StatelessWidget {
           Tab(icon: Icon(Icons.history_rounded), text: t.adminAuditLogs),
           Tab(icon: Icon(Icons.verified_user_outlined), text: t.adminVerificationTab),
           Tab(icon: Icon(Icons.groups_2_outlined), text: t.adminCommunities),
+          const Tab(icon: Icon(Icons.campaign_rounded), text: 'اطلاعیه رسمی'),
         ]),
       ),
       body: const HomaGramEntrance(child: TabBarView(children: [
-        _OverviewTab(), _UsersTab(), AdminModerationScreen(), _ReportsTab(), _MessageReportsTab(), _AuditLogsTab(), _VerificationTab(), AdminCommunitiesScreen(),
+        _OverviewTab(), _UsersTab(), AdminModerationScreen(), _ReportsTab(), _MessageReportsTab(), _AuditLogsTab(), _VerificationTab(), AdminCommunitiesScreen(), const AdminOfficialAnnouncementsScreen(),
       ])),
     ),
     );
