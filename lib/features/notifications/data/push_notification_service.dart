@@ -1,19 +1,67 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class PushNotificationService {
   PushNotificationService._();
 
+  static const String channelId = 'homagram_general';
+  static const String channelName = 'اعلان‌های هماگرام';
+  static const String channelDescription =
+      'اعلان‌های پیام‌رسان، فعالیت‌ها و اطلاعیه‌های رسمی هماگرام';
+
+  static final FlutterLocalNotificationsPlugin _local =
+      FlutterLocalNotificationsPlugin();
   static StreamSubscription<String>? _tokenRefreshSubscription;
   static SupabaseClient? _client;
   static String? _registeredUserId;
   static String? _registeredToken;
   static bool _initialized = false;
+  static String? _pendingTapPayload;
+  static void Function(Map<String, dynamic> data)? _notificationTapHandler;
+
+  static void setNotificationTapHandler(
+    void Function(Map<String, dynamic> data) handler,
+  ) {
+    _notificationTapHandler = handler;
+    final pending = _pendingTapPayload;
+    if (pending != null) {
+      _pendingTapPayload = null;
+      _dispatchPayload(pending);
+    }
+  }
 
   static Future<void> initialize() async {
     if (_initialized) return;
+    await _local.initialize(
+      const InitializationSettings(
+        android: AndroidInitializationSettings('ic_stat_homagram'),
+      ),
+      onDidReceiveNotificationResponse: (response) {
+        final payload = response.payload;
+        if (payload != null) _dispatchPayload(payload);
+      },
+    );
+    const channel = AndroidNotificationChannel(
+      channelId,
+      channelName,
+      description: channelDescription,
+      importance: Importance.high,
+      playSound: true,
+      enableVibration: true,
+    );
+    await _local
+        .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>()
+        ?.createNotificationChannel(channel);
+    final launchDetails = await _local.getNotificationAppLaunchDetails();
+    if (launchDetails?.didNotificationLaunchApp == true) {
+      _pendingTapPayload = launchDetails?.notificationResponse?.payload;
+    }
     await FirebaseMessaging.instance.setAutoInitEnabled(true);
     _tokenRefreshSubscription =
         FirebaseMessaging.instance.onTokenRefresh.listen((token) {
@@ -23,14 +71,67 @@ class PushNotificationService {
     _initialized = true;
   }
 
+  static void _dispatchPayload(String payload) {
+    final handler = _notificationTapHandler;
+    if (handler == null) {
+      _pendingTapPayload = payload;
+      return;
+    }
+    try {
+      final decoded = jsonDecode(payload);
+      if (decoded is Map) handler(Map<String, dynamic>.from(decoded));
+    } catch (_) {
+      // Ignore malformed payloads instead of interrupting app startup.
+    }
+  }
+
+  static Future<void> showForeground(RemoteMessage message) async {
+    if (!_initialized) await initialize();
+    final title = message.notification?.title?.trim();
+    final body = message.notification?.body?.trim();
+    if ((title == null || title.isEmpty) && (body == null || body.isEmpty)) {
+      return;
+    }
+    final data = Map<String, dynamic>.from(message.data);
+    final identity = data['notification_id']?.toString() ??
+        data['entity_id']?.toString() ??
+        DateTime.now().millisecondsSinceEpoch.toString();
+    final notificationId = identity.hashCode & 0x7fffffff;
+    final safeTitle = title?.isNotEmpty == true ? title! : 'HomaGram';
+    final safeBody = body?.isNotEmpty == true ? body! : 'اعلان جدیدی دارید';
+    final androidDetails = AndroidNotificationDetails(
+      channelId,
+      channelName,
+      channelDescription: channelDescription,
+      icon: 'ic_stat_homagram',
+      color: const Color(0xFF3195F5),
+      importance: Importance.high,
+      priority: Priority.high,
+      category: AndroidNotificationCategory.social,
+      visibility: NotificationVisibility.private,
+      playSound: true,
+      enableVibration: true,
+      styleInformation: BigTextStyleInformation(
+        safeBody,
+        contentTitle: safeTitle,
+        summaryText: 'HomaGram رسمی',
+      ),
+    );
+    await _local.show(
+      notificationId,
+      safeTitle,
+      safeBody,
+      NotificationDetails(android: androidDetails),
+      payload: jsonEncode(data),
+    );
+  }
+
   static Future<void> registerCurrentDevice(SupabaseClient client) async {
     final user = client.auth.currentUser;
     if (user == null) return;
     if (!_initialized) await initialize();
-
     _client = client;
     _registeredUserId = user.id;
-
     final settings = await FirebaseMessaging.instance.requestPermission(
       alert: true,
       badge: true,
@@ -38,8 +139,6 @@ class PushNotificationService {
       provisional: false,
     );
     if (settings.authorizationStatus == AuthorizationStatus.denied) return;
-
-    // FCM HTTP v1 requires the registration token, not a Firebase Installation ID.
     final token = await FirebaseMessaging.instance.getToken();
     if (token == null || token.isEmpty) return;
     _registeredToken = token;
@@ -82,5 +181,6 @@ class PushNotificationService {
     _registeredUserId = null;
     _client = null;
     _initialized = false;
+    _notificationTapHandler = null;
   }
 }
