@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 
 manifest = Path("android/app/src/main/AndroidManifest.xml")
 res = Path("android/app/src/main/res")
-android_ns = "http://schemas.android.com/apk/res"
+android_ns = "http://schemas.android.com/apk/res/android"
 ET.register_namespace("android", android_ns)
 android = f"{{{android_ns}}}"
 
