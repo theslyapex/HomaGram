@@ -71,3 +71,9 @@ These are source-level review changes only. They have not yet been executed agai
 - Added `.github/workflows/moderation-sql-ci.yml` to run the test script against a disposable PostgreSQL 16 service in GitHub Actions.
 - This test harness does not connect to or mutate the production Supabase project. It validates the draft against a minimal fixture, not the complete live production schema.
 - The CI run must complete successfully before claiming SQL validation. If the workflow fails, fix the fixture/test or SQL and rerun; do not merge or deploy this draft.
+
+
+## Isolated test result (2026-12-28)
+- GitHub Actions run **#12** completed successfully on commit `4bb8b4a8cb1aa568160b70380436f33c180e6731`.
+- PostgreSQL 16 executed the draft SQL and the authorization assertions passed, including anonymous/non-admin denial, report-bound case creation, self-approval prevention, independent approval, assigned-admin restrictions, access-log count, closure revocation and expiry revocation.
+- This is a passing isolated fixture test, not yet a full local Supabase integration test against the complete production schema. The draft remains non-deployable until that broader validation and review are completed.
