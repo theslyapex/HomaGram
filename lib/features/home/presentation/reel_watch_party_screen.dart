@@ -24,7 +24,7 @@ class ReelWatchPartyScreen extends StatefulWidget {
 class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
     with WidgetsBindingObserver {
   final _client = Supabase.instance.client;
-  final _pageController = PageController();
+  PageController _pageController = PageController();
   List<Map<String, dynamic>> _reels = [];
   ReelWatchSession? _session;
   RealtimeChannel? _channel;
@@ -77,6 +77,8 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
           ? 0
           : reels.indexWhere((r) => r['id'] == session.currentPostId);
       if (startIndex < 0) startIndex = 0;
+      _pageController.dispose();
+      _pageController = PageController(initialPage: startIndex);
       setState(() {
         _session = session;
         _reels = reels;
