@@ -15,6 +15,7 @@ import '../data/story_service.dart';
 import 'story_image.dart';
 import 'explore_screen.dart';
 import 'public_profile_screen.dart';
+import '../../auth/presentation/profile_home_screen.dart';
 import '../../../core/cache/story_video_cache.dart';
 import '../../../core/utils/persian_date.dart';
 
@@ -2378,6 +2379,22 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
                       ? _t.storyAudienceFollowersNote
                       : _t.storyAudienceCloseFriendsNote,
                   style: const TextStyle(fontSize: 11, height: 1.6, color: Color(0xFF8490A4)),
+                ),
+                const SizedBox(height: 10),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: OutlinedButton.icon(
+                    onPressed: _busy
+                        ? null
+                        : () => showModalBottomSheet<void>(
+                              context: context,
+                              isScrollControlled: true,
+                              useSafeArea: true,
+                              builder: (_) => const CloseFriendsManagerSheet(),
+                            ),
+                    icon: const Icon(Icons.people_alt_outlined, size: 18),
+                    label: Text(_t.closeFriends),
+                  ),
                 ),
               ],
             ),
