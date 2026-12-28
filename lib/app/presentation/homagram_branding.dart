@@ -63,6 +63,21 @@ class HomaGramVerifiedBadge extends StatelessWidget {
   }
 }
 
+class HomaGramChannelVerifiedBadge extends StatelessWidget {
+  const HomaGramChannelVerifiedBadge({required this.isVerified, this.size = 15, super.key});
+  final bool isVerified;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!isVerified) return const SizedBox.shrink();
+    return Tooltip(
+      message: AppLocalizations.of(context)!.verifiedAccount,
+      child: Icon(Icons.verified_rounded, color: const Color(0xFF3195F5), size: size),
+    );
+  }
+}
+
 class HomaGramLaunchScreen extends StatefulWidget {
   const HomaGramLaunchScreen({required this.child, super.key});
 
