@@ -26,7 +26,7 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
   final _username = TextEditingController();
   final _bio = TextEditingController();
   final _birthDate = TextEditingController();
-  static const _socialKeys = ['instagram', 'whatsapp', 'telegram', 'youtube', 'discord', 'stream'];
+  static const _socialKeys = ['instagram', 'whatsapp', 'telegram', 'youtube', 'discord', 'stream', 'website'];
   final Map<String, TextEditingController> _socialControllers = {
     for (final key in _socialKeys) key: TextEditingController(),
   };
@@ -371,6 +371,10 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
     final candidate = value.startsWith('http://') || value.startsWith('https://') ? value : 'https://$value';
     final uri = Uri.tryParse(candidate);
     if (uri == null || uri.host.isEmpty || uri.scheme != 'https' || uri.userInfo.isNotEmpty) return null;
+    if (key == 'website') {
+      if (uri.host.contains(' ') || !uri.host.contains('.')) return null;
+      return uri.toString();
+    }
     const hosts = {
       'instagram': ['instagram.com', 'www.instagram.com'],
       'whatsapp': ['wa.me', 'api.whatsapp.com', 'www.whatsapp.com'],
@@ -384,9 +388,9 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
   }
 
   Widget _socialLinksEditor() {
-    const labels = {'instagram':'اینستاگرام','whatsapp':'واتساپ','telegram':'تلگرام','youtube':'یوتیوب','discord':'دیسکورد','stream':'استریم'};
-    const hints = {'instagram':'https://instagram.com/username','whatsapp':'https://wa.me/989xxxxxxxxx','telegram':'https://t.me/username','youtube':'https://youtube.com/@channel','discord':'https://discord.gg/invite','stream':'لینک کانال Twitch، Kick یا آپارات'};
-    const icons = {'instagram':'https://img.icons8.com/color/96/instagram-new--v1.png','whatsapp':'https://img.icons8.com/color/96/whatsapp--v1.png','telegram':'https://img.icons8.com/color/96/telegram-app--v1.png','youtube':'https://img.icons8.com/color/96/youtube-play.png','discord':'https://img.icons8.com/color/96/discord-logo.png','stream':'https://img.icons8.com/color/96/twitch.png'};
+    const labels = {'instagram':'اینستاگرام','whatsapp':'واتساپ','telegram':'تلگرام','youtube':'یوتیوب','discord':'دیسکورد','stream':'استریم','website':'وب‌سایت شخصی یا کاری'};
+    const hints = {'instagram':'https://instagram.com/username','whatsapp':'https://wa.me/989xxxxxxxxx','telegram':'https://t.me/username','youtube':'https://youtube.com/@channel','discord':'https://discord.gg/invite','stream':'لینک کانال Twitch، Kick یا آپارات','website':'https://example.com'};
+    const icons = {'instagram':'https://img.icons8.com/color/96/instagram-new--v1.png','whatsapp':'https://img.icons8.com/color/96/whatsapp--v1.png','telegram':'https://img.icons8.com/color/96/telegram-app--v1.png','youtube':'https://img.icons8.com/color/96/youtube-play.png','discord':'https://img.icons8.com/color/96/discord-logo.png','stream':'https://img.icons8.com/color/96/twitch.png','website':'https://img.icons8.com/fluency/96/domain.png'};
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const SizedBox(height: 18),
       const Text('شبکه‌های اجتماعی و راه‌های ارتباطی', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
