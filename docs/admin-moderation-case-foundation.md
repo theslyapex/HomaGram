@@ -27,7 +27,7 @@
 ## Review items before migration
 1. Verify function wrappers, schema usage, grants and security-definer behavior against the exact deployed migration history.
 2. Validate the single-admin approval model, mandatory decision reason, short expiry, and append-only audit logging. This is a deliberate operating choice, not a bypass for non-admin users.
-3. Add SQL tests for non-admin denial, creator self-approval denial, expiry enforcement, closed-case denial, and access-log insertion.
+3. Add SQL tests for non-admin denial, single-admin approval with a documented decision reason, expiry enforcement, closed-case denial, and access-log insertion.
 4. Add a trigger-backed security-event table for a minimal allowlist of events (message/attachment created, report submitted, account/security changes). Do not store message bodies.
 5. Integrate the admin UI only after the DB API contract is verified.
 6. Generate the final timestamped migration with the Supabase CLI and run advisors before any production application.
