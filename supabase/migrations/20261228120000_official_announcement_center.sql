@@ -45,9 +45,9 @@ create policy "Recipients read delivered official announcements"
       and d.recipient_id = (select auth.uid())
   ));
 drop policy if exists "Admins read official announcement deliveries" on public.official_announcement_deliveries;
-create policy "Admins read official announcement deliveries"
+create policy "Admins and recipients read official announcement deliveries"
   on public.official_announcement_deliveries for select to authenticated
-  using ((select public.is_current_user_admin()));
+  using ((select public.is_current_user_admin()) or recipient_id = (select auth.uid()));
 grant select, insert, update, delete on public.official_announcements to authenticated;
 grant select on public.official_announcement_deliveries to authenticated;
 alter table public.notifications add column if not exists priority text not null default 'normal' check (priority in ('normal','important','urgent'));
