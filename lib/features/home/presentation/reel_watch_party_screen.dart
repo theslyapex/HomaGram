@@ -5,7 +5,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../messaging/data/messaging_service.dart';
-import 'feed_screen.dart';
 import '../data/reel_watch_service.dart';
 
 class ReelWatchPartyScreen extends StatefulWidget {
@@ -879,7 +878,7 @@ class _WatchCommentsSheetState extends State<_WatchCommentsSheet> {
         }).toList();
         _loading = false;
       });
-    } catch (error) {
+    } catch (_) {
       if (mounted) setState(() => _loading = false);
     }
   }
