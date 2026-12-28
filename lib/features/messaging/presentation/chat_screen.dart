@@ -540,6 +540,7 @@ class _ChatScreenState extends State<ChatScreen> {
       case 'mp3': return 'audio/mpeg';
       case 'm4a': return 'audio/mp4';
       case 'aac': return 'audio/aac';
+      case 'apk': return 'application/vnd.android.package-archive';
       default: return 'application/octet-stream';
     }
   }
@@ -672,7 +673,7 @@ class _ChatScreenState extends State<ChatScreen> {
       try {
         final result = await FilePicker.pickFiles(
           type: FileType.custom,
-          allowedExtensions: ['pdf','doc','docx','xls','xlsx','ppt','pptx','txt','csv','zip','mp3','m4a','aac'],
+          allowedExtensions: ['pdf','doc','docx','xls','xlsx','ppt','pptx','txt','csv','zip','mp3','m4a','aac','apk'], 
           allowMultiple: false,
           withData: true,
         );
@@ -680,9 +681,10 @@ class _ChatScreenState extends State<ChatScreen> {
         final picked = result.files.single;
         final bytes = picked.bytes;
         if (bytes == null || bytes.isEmpty) throw StateError('File bytes unavailable');
-        if (bytes.length > 52428800) {
+        if (bytes.length > MessagingService.maxMediaBytesForCurrentUser) {
+          final maxMb = MessagingService.maxMediaMegabytesForCurrentUser;
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(_t.fileSizeLimit)),
+            SnackBar(content: Text('حداکثر حجم مجاز ارسال فایل برای این حساب $maxMb مگابایت است.')),
           );
           return;
         }

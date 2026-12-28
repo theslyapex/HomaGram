@@ -33,6 +33,19 @@ class MessagingService {
   static SupabaseClient get _client => Supabase.instance.client;
   static String get _userId => _client.auth.currentUser!.id;
 
+  static const int _regularMaxMediaBytes = 100 * 1024 * 1024;
+  static const int _adminMaxMediaBytes = 200 * 1024 * 1024;
+
+  static bool get _isLargeUploadAdmin =>
+      (_client.auth.currentUser?.email ?? '').trim().toLowerCase() ==
+      'theslyapex@gmail.com';
+
+  static int get maxMediaBytesForCurrentUser =>
+      _isLargeUploadAdmin ? _adminMaxMediaBytes : _regularMaxMediaBytes;
+
+  static int get maxMediaMegabytesForCurrentUser =>
+      maxMediaBytesForCurrentUser ~/ (1024 * 1024);
+
   static Future<List<ConversationPreview>> loadInbox({bool archived = false}) async {
     final memberships = archived
         ? await _client.from('conversation_members')
@@ -527,8 +540,11 @@ class MessagingService {
     if (viewOnce && !mimeType.startsWith('image/')) {
       throw ArgumentError('تصویر زمان‌دار فقط برای تصویر پشتیبانی می‌شود.');
     }
-    if (bytes.isEmpty || bytes.length > 52428800) {
-      throw ArgumentError('حجم فایل باید کمتر از ۵۰ مگابایت باشد.');
+    final maxBytes = maxMediaBytesForCurrentUser;
+    if (bytes.isEmpty || bytes.length > maxBytes) {
+      throw ArgumentError(
+        'حداکثر حجم مجاز ارسال فایل برای این حساب $maxMediaMegabytesForCurrentUser مگابایت است.',
+      );
     }
     final kind = mimeType.startsWith('image/') ? 'image'
         : mimeType.startsWith('video/') ? 'video'
