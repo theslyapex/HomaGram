@@ -217,6 +217,29 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
         await _reloadSnapshot();
       } else {
         _lastSequence = sequence > _lastSequence ? sequence : _lastSequence;
+        if (postId != null) {
+          final target = _reels.indexWhere((r) => r['id'] == postId);
+          if (target >= 0 && target != _index) {
+            _applyingRemote = true;
+            setState(() => _index = target);
+            if (_pageController.hasClients) {
+              await _pageController.animateToPage(target,
+                duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+            }
+            await _initializeVideo();
+            _applyingRemote = false;
+          }
+        }
+        final controller = _video;
+        if (controller != null && controller.value.isInitialized) {
+          if (action == 'play' && !controller.value.isPlaying) {
+            await controller.play();
+          } else if (action == 'pause' && controller.value.isPlaying) {
+            await controller.pause();
+          } else if (action == 'seek') {
+            await controller.seekTo(Duration(milliseconds: positionMs));
+          }
+        }
       }
     } catch (error) {
       if (mounted) _snack('همگام‌سازی انجام نشد: $error');
@@ -227,12 +250,13 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
 
   Future<void> _onPageChanged(int index) async {
     if (_applyingRemote || index == _index || index < 0 || index >= _reels.length) return;
-    setState(() => _index = index);
+    final direction = index > _index ? 'next' : 'previous';
+    setState(() {
+      _index = index;
+      _liked = false;
+    });
     await _initializeVideo();
-    await _sendState(
-      index > _index ? 'next' : 'previous',
-      postId: _reels[index]['id'] as String,
-    );
+    await _sendState(direction, postId: _reels[index]['id'] as String);
   }
 
   Future<void> _navigate(int direction) async {
