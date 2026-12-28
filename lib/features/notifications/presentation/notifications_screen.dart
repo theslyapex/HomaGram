@@ -139,6 +139,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       'support_reply' => _t.notificationSupportReply,
       'moderation_notice' => _t.notificationModerationNotice,
       'report_reviewed' => _t.notificationReportReviewed,
+      'official_announcement' => (item['announcement'] as Map<String, dynamic>?)?['title'] as String? ?? _t.notificationGenericActivity,
       _ => (item['message'] as String?) ?? _t.notificationGenericActivity,
     };
     return '$label $message';
@@ -306,13 +307,19 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       final item = items[index];
                       final type = item['type'] as String? ?? '';
                       final read = item['is_read'] == true;
-                      final iconColor = type == 'post_like'
-                          ? Colors.pinkAccent : HomaGramTheme.turquoise;
+                      final priority = item['priority'] as String? ?? 'normal';
+                      final isOfficial = type == 'official_announcement';
+                      final iconColor = isOfficial
+                          ? (priority == 'urgent' ? Colors.redAccent
+                              : priority == 'important' ? Colors.orange : const Color(0xFF3195F5))
+                          : type == 'post_like' ? Colors.pinkAccent : HomaGramTheme.turquoise;
                       final actor = item['actor'] as Map<String, dynamic>?;
                       final actorAvatar = actor?['avatar_url'] as String?;
                       return Material(
-                        color: read ? Theme.of(context).cardColor
-                            : HomaGramTheme.turquoise.withValues(alpha: .09),
+                        color: isOfficial
+                            ? iconColor.withValues(alpha: read ? .07 : .13)
+                            : read ? Theme.of(context).cardColor
+                                : HomaGramTheme.turquoise.withValues(alpha: .09),
                         borderRadius: BorderRadius.circular(18),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(18),
@@ -329,8 +336,31 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                               Expanded(child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
+                                  if (isOfficial) ...[
+                                    Row(children: [
+                                      const Icon(Icons.verified_rounded, size: 14, color: Color(0xFF3195F5)),
+                                      const SizedBox(width: 4),
+                                      const Text('HomaGram رسمی', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF3195F5))),
+                                      const SizedBox(width: 8),
+                                      if (priority != 'normal')
+                                        Text(priority == 'urgent' ? 'فوری' : 'مهم',
+                                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: iconColor)),
+                                    ]),
+                                    const SizedBox(height: 5),
+                                  ],
                                   Text(_description(item),
-                                      style: const TextStyle(fontWeight: FontWeight.w600, height: 1.7)),
+                                      style: TextStyle(fontWeight: isOfficial ? FontWeight.w800 : FontWeight.w600, height: 1.7)),
+                                  if (isOfficial && (item['announcement'] as Map<String, dynamic>?)?['image_url'] is String) ...[
+                                    const SizedBox(height: 10),
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: Image.network(
+                                        (item['announcement'] as Map<String, dynamic>)['image_url'] as String,
+                                        height: 150, width: double.infinity, fit: BoxFit.cover,
+                                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                                      ),
+                                    ),
+                                  ],
                                   const SizedBox(height: 4),
                                   Text(_time(item['created_at']),
                                       style: TextStyle(
