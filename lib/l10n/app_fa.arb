@@ -2255,5 +2255,12 @@
   "noSavedAccounts": "حساب ذخیره‌شده‌ای وجود ندارد",
   "addAnotherAccount": "افزودن حساب کاربری",
   "addAccountSubtitle": "ورود به حساب دیگر و نگهداری امن آن روی این دستگاه",
-  "accountSwitchFailed": "جابه‌جایی حساب انجام نشد. دوباره تلاش کنید."
+  "accountSwitchFailed": "جابه‌جایی حساب انجام نشد. دوباره تلاش کنید.",
+  "groupSlowMode": "حالت آهسته",
+  "groupSlowModeDescription": "برای کاهش پیام‌های پشت‌سرهم، بین پیام‌های اعضای عادی فاصله بگذار.",
+  "slowModeOff": "خاموش",
+  "slowModeSeconds": "هر {seconds} ثانیه",
+  "@slowModeSeconds": {"placeholders":{"seconds":{"type":"int"}}},
+  "slowModeWaitMessage": "برای ارسال پیام بعدی {seconds} ثانیه صبر کن.",
+  "@slowModeWaitMessage": {"placeholders":{"seconds":{"type":"int"}}}
 }
