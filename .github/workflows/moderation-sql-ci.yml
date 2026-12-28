@@ -39,14 +39,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Install PostgreSQL client
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y postgresql-client
       - name: Run isolated moderation SQL tests
-        env:
-          PGPASSWORD: postgres
         run: |
-          psql -h 127.0.0.1 -U postgres -d homagram_test \
-            -v ON_ERROR_STOP=1 \
-            -f supabase/drafts/tests/admin_moderation_cases_test.sql
+          postgres_container="$(docker ps -q --filter 'ancestor=postgres:16' | head -n 1)"
+          test -n "$postgres_container"
+          docker exec -i "$postgres_container" psql -U postgres -d homagram_test \
+            -v ON_ERROR_STOP=1 < supabase/drafts/tests/admin_moderation_cases_test.sql
