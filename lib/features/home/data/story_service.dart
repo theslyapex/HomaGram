@@ -320,7 +320,7 @@ class StoryService {
     // Fetch profiles and viewed-state data together instead of serially.
     final profileAndViews = await Future.wait([
       _client.from('profiles')
-          .select('id,username,display_name,avatar_path').inFilter('id', profileIds),
+          .select('id,username,display_name,avatar_path,is_verified').inFilter('id', profileIds),
       _client.from('story_views')
           .select('story_id').eq('viewer_id', _uid).inFilter('story_id', storyIds),
     ]);
@@ -402,6 +402,7 @@ class StoryService {
             item['username'] = taggedProfile['username'] ?? item['username'];
             final avatarPath = taggedProfile['avatar_path'] as String?;
             item['avatar_url'] = avatarUrls[avatarPath];
+            item['is_verified'] = taggedProfile['is_verified'] == true;
           }
           return item;
         }).toList();
@@ -801,12 +802,22 @@ class StoryService {
     if (clean.isEmpty || !RegExp(r'^[a-z0-9_]{1,24}$').hasMatch(clean)) return [];
     final currentId = _client.auth.currentUser?.id;
     final rows = await _client.from('profiles')
-        .select('id,username,display_name')
+        .select('id,username,display_name,avatar_path,is_verified')
         .ilike('username', '$clean%')
         .neq('id', currentId ?? '')
         .order('username')
         .limit(6);
-    return List<Map<String, dynamic>>.from(rows);
+    final users = rows.map((row) => Map<String, dynamic>.from(row)).toList();
+    await Future.wait(users.map((user) async {
+      final path = user['avatar_path'] as String?;
+      if (path == null || path.isEmpty) return;
+      try {
+        user['avatar_url'] = await _client.storage.from('avatars').createSignedUrl(path, 1800);
+      } catch (_) {
+        user['avatar_url'] = null;
+      }
+    }));
+    return users;
   }
 
   static Future<Map<String, dynamic>?> findUserByUsername(String username) async {
