@@ -2255,5 +2255,12 @@
   "noSavedAccounts": "لا توجد حسابات محفوظة بعد",
   "addAnotherAccount": "إضافة حساب آخر",
   "addAccountSubtitle": "سجّل الدخول إلى حساب آخر واحفظه بأمان على هذا الجهاز",
-  "accountSwitchFailed": "تعذر تبديل الحساب. حاول مرة أخرى."
+  "accountSwitchFailed": "تعذر تبديل الحساب. حاول مرة أخرى.",
+  "groupSlowMode": "الوضع البطيء",
+  "groupSlowModeDescription": "قلّل الرسائل المتتالية بتحديد فاصل زمني بين رسائل الأعضاء العاديين.",
+  "slowModeOff": "إيقاف",
+  "slowModeSeconds": "كل {seconds} ثانية",
+  "@slowModeSeconds": {"placeholders":{"seconds":{"type":"int"}}},
+  "slowModeWaitMessage": "يرجى الانتظار {seconds} ثانية قبل إرسال رسالة أخرى.",
+  "@slowModeWaitMessage": {"placeholders":{"seconds":{"type":"int"}}}
 }

@@ -2255,5 +2255,12 @@
   "noSavedAccounts": "No saved accounts yet",
   "addAnotherAccount": "Add another account",
   "addAccountSubtitle": "Sign in to another account and keep it securely on this device",
-  "accountSwitchFailed": "Could not switch accounts. Please try again."
+  "accountSwitchFailed": "Could not switch accounts. Please try again.",
+  "groupSlowMode": "Slow mode",
+  "groupSlowModeDescription": "Limit how frequently regular members can send messages.",
+  "slowModeOff": "Off",
+  "slowModeSeconds": "Every {seconds} seconds",
+  "@slowModeSeconds": {"placeholders":{"seconds":{"type":"int"}}},
+  "slowModeWaitMessage": "Please wait {seconds} seconds before sending another message.",
+  "@slowModeWaitMessage": {"placeholders":{"seconds":{"type":"int"}}}
 }
