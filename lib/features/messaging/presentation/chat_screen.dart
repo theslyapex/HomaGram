@@ -1725,9 +1725,20 @@ class _ChatScreenState extends State<ChatScreen> {
         context: context, isScrollControlled: true, useSafeArea: true,
         showDragHandle: true, backgroundColor: Theme.of(context).colorScheme.surface,
         builder: (sheetContext) => StatefulBuilder(
-          builder: (sheetContext, setSheetState) => SizedBox(
-            height: MediaQuery.sizeOf(sheetContext).height * .94,
-            child: Column(children: [
+          builder: (sheetContext, setSheetState) {
+            final sheetMedia = MediaQuery.of(sheetContext);
+            final availableHeight = sheetMedia.size.height -
+                sheetMedia.viewInsets.bottom -
+                sheetMedia.padding.top -
+                12;
+            return SizedBox(
+            height: availableHeight.clamp(280.0, sheetMedia.size.height * .96),
+            child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: EdgeInsets.only(
+                bottom: sheetMedia.viewInsets.bottom > 0 ? 20 : sheetMedia.padding.bottom + 16,
+              ),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 8, 18, 14),
                 child: Column(children: [
@@ -2158,8 +2169,9 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               ),
               const Divider(height: 1),
-              Expanded(
-                child: ListView.builder(
+              ListView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
                   itemCount: members.length,
                   itemBuilder: (ctx, index) {
                     final member = members[index];
@@ -2236,7 +2248,6 @@ class _ChatScreenState extends State<ChatScreen> {
                     );
                   },
                 ),
-              ),
               if ((isGroup || isChannel) && myRole == 'owner')
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
@@ -2371,8 +2382,10 @@ class _ChatScreenState extends State<ChatScreen> {
                   )),
                 ),
               ),
-            ]),
-          ),
+              ]),
+            ),
+          );
+          },
         ),
       );
     } catch (error) {
