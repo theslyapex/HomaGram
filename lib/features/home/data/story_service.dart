@@ -802,7 +802,7 @@ class StoryService {
           }).eq('id', highlightId).eq('owner_id', _uid);
         }
       } catch (error) {
-        debugPrint('Story highlight cleanup failed: $error');
+        // Keep cleanup best-effort; story deletion has already succeeded.
       }
     }
 
