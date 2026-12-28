@@ -237,6 +237,30 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
         await _reloadSnapshot();
       } else {
         _lastSequence = sequence > _lastSequence ? sequence : _lastSequence;
+        final previousSession = _session;
+        if (previousSession != null) {
+          final nextPosition = action == 'next' || action == 'previous'
+              ? 0
+              : positionMs;
+          setState(() {
+            _session = ReelWatchSession(
+              id: previousSession.id,
+              conversationId: previousSession.conversationId,
+              invitedBy: previousSession.invitedBy,
+              invitedUserId: previousSession.invitedUserId,
+              status: previousSession.status,
+              eventSequence: sequence,
+              playbackPositionMs: nextPosition,
+              isPlaying: action == 'play' ? true
+                  : action == 'pause' ? false : previousSession.isPlaying,
+              currentPostId: postId ?? previousSession.currentPostId,
+              createdAt: previousSession.createdAt,
+              startedAt: previousSession.startedAt,
+              endedAt: previousSession.endedAt,
+              expiresAt: previousSession.expiresAt,
+            );
+          });
+        }
         if (postId != null) {
           final target = _reels.indexWhere((r) => r['id'] == postId);
           if (target >= 0 && target != _index) {
@@ -262,6 +286,13 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
             await controller.pause();
           } else if (action == 'seek') {
             await controller.seekTo(Duration(milliseconds: positionMs));
+          } else if (action == 'next' || action == 'previous') {
+            await controller.seekTo(Duration.zero);
+            if (_session?.isPlaying == true && !controller.value.isPlaying) {
+              await controller.play();
+            } else if (_session?.isPlaying == false && controller.value.isPlaying) {
+              await controller.pause();
+            }
           }
         }
         if (action == 'play') {
@@ -362,9 +393,15 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
   Future<void> _openComments() async {
     final reel = _current;
     if (reel == null) return;
+    final wasPlaying = _video?.value.isPlaying == true;
+    if (wasPlaying) await _sendState('pause',
+      positionMs: _video!.value.position.inMilliseconds);
+    if (!mounted) return;
     await Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => PostCommentsScreen(postId: reel['id'] as String),
     ));
+    if (wasPlaying && mounted && !_sessionEnded) await _sendState('play',
+      positionMs: _video?.value.position.inMilliseconds ?? 0);
   }
 
   Future<void> _openChat() async {
