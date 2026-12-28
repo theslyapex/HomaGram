@@ -370,10 +370,7 @@ begin
     when p_event_type = 'pause' then false
     else v_session.is_playing
   end;
-  v_position_ms := case
-    when p_event_type in ('next','previous','seek') then coalesce(p_position_ms, 0)
-    else v_session.playback_position_ms
-  end;
+  v_position_ms := coalesce(p_position_ms, v_session.playback_position_ms);
 
   v_next_sequence := v_session.event_sequence + 1;
   update public.reel_watch_sessions
