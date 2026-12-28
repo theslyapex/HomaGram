@@ -938,6 +938,29 @@ class MessagingService {
   }
 
 
+  static RealtimeChannel watchChannelMessageViews(
+    String conversationId,
+    void Function(Map<String, dynamic>) onViewCount,
+  ) {
+    return _client
+        .channel(
+          'channel:$conversationId:message-views',
+          opts: const RealtimeChannelConfig(private: true),
+        )
+        .onBroadcast(
+          event: 'channel_message_view_count',
+          callback: (payload) {
+            final raw = payload['payload'] is Map
+                ? payload['payload']
+                : payload;
+            if (raw is Map) {
+              onViewCount(Map<String, dynamic>.from(raw));
+            }
+          },
+        )
+        .subscribe();
+  }
+
   static Future<void> updatePresence(bool online) async {
     final now = DateTime.now().toUtc().toIso8601String();
     await _client.from('user_presence').upsert({
