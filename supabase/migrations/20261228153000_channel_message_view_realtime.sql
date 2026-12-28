@@ -9,9 +9,12 @@ using (
   extension = 'broadcast'
   and exists (
     select 1
-    from public.conversation_members cm
-    where (select realtime.topic()) =
-      'channel:' || cm.conversation_id::text || ':message-views'
+    from public.conversations conv
+    join public.conversation_members cm
+      on cm.conversation_id = conv.id
+    where conv.kind = 'channel'
+      and (select realtime.topic()) =
+        'channel:' || conv.id::text || ':message-views'
       and cm.user_id = (select auth.uid())
       and cm.left_at is null
   )
@@ -30,8 +33,10 @@ begin
   select m.conversation_id
     into target_conversation_id
   from public.messages m
+  join public.conversations conv on conv.id = m.conversation_id
   where m.id = new.message_id
-    and m.deleted_at is null;
+    and m.deleted_at is null
+    and conv.kind = 'channel';
 
   if target_conversation_id is null then
     return null;
