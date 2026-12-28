@@ -119,8 +119,11 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
   void _move(PointerMoveEvent event) {
     if (!_recording || _locked || _pointerOrigin == null) return;
     final delta = event.position - _pointerOrigin!;
-    if (delta.dx < -82) {
+    // Accept horizontal cancellation in either direction. The composer is
+    // mirrored in RTL layouts, so a single signed direction is unreliable.
+    if (delta.dx.abs() > 82) {
       _cancelled = true;
+      _pointerHeld = false;
       unawaited(_discard());
     } else if (delta.dy < -62) {
       setState(() => _locked = true);
@@ -130,6 +133,9 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
 
   Future<void> _pointerUp(PointerEvent event) async {
     _pointerHeld = false;
+    // A release event can arrive immediately after the cancel drag. Never
+    // interpret that release as a send once cancellation has been requested.
+    if (_cancelled) return;
     if (!_recording || _locked) return;
     await _finishAndSend();
   }
