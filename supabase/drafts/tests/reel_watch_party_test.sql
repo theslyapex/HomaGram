@@ -46,6 +46,15 @@ create table public.post_likes (
   created_at timestamptz not null default now(),
   primary key (post_id, user_id)
 );
+create table public.post_comments (
+  id uuid primary key default gen_random_uuid(),
+  post_id uuid not null references public.posts(id),
+  user_id uuid not null references auth.users(id),
+  parent_id uuid,
+  body text,
+  watch_session_id uuid,
+  created_at timestamptz not null default now()
+);
 grant select on public.conversations, public.conversation_members,
   public.user_blocks, public.posts, public.post_likes to authenticated;
 
@@ -110,6 +119,11 @@ select public.create_reel_watch_shared_like(
 select public.send_reel_watch_reaction(
   current_setting('test.session_id')::uuid, '🔥'
 );
+select public.create_reel_watch_comment(
+  current_setting('test.session_id')::uuid,
+  '30000000-0000-4000-8000-000000000001',
+  'نظر آزمایشی از تماشای دونفره'
+);
 do $$
 begin
   if (select count(*) from public.post_likes
@@ -121,8 +135,17 @@ begin
     raise exception 'Shared-like provenance ledger missing or duplicated';
   end if;
   if (select count(*) from public.reel_watch_session_events
-      where session_id = current_setting('test.session_id')::uuid) <> 3 then
-    raise exception 'Expected ordered navigation, shared-like and reaction events';
+      where session_id = current_setting('test.session_id')::uuid) <> 4 then
+    raise exception 'Expected navigation, shared-like, reaction and comment events';
+  end if;
+  if not exists (
+    select 1 from public.post_comments
+    where post_id = '30000000-0000-4000-8000-000000000001'
+      and user_id = '10000000-0000-4000-8000-000000000002'
+      and watch_session_id = current_setting('test.session_id')::uuid
+      and body = 'نظر آزمایشی از تماشای دونفره'
+  ) then
+    raise exception 'Watch comment author or session provenance was not preserved';
   end if;
   if public.create_reel_watch_shared_like(
       current_setting('test.session_id')::uuid,
