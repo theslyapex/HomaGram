@@ -195,7 +195,7 @@ reset role;
 -- Assigned approver can read; the read is audited; queue returns metadata only.
 set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
-do $$
+do $test$
 declare v_case uuid; v_count integer; v_logs bigint;
 begin
   select case_id into v_case from moderation_test_cases where label='close-flow';
