@@ -9,7 +9,8 @@ class _VerificationRequestException implements Exception {
 }
 
 class VerificationRequestScreen extends StatefulWidget {
-  const VerificationRequestScreen({super.key});
+  const VerificationRequestScreen({super.key, this.conversationId});
+  final String? conversationId;
   @override
   State<VerificationRequestScreen> createState() => _VerificationRequestScreenState();
 }
@@ -106,13 +107,25 @@ class _VerificationRequestScreenState extends State<VerificationRequestScreen> {
         paths.add(path);
       }
       final publicLinks = _links.text.split(RegExp(r'[\n,;]+')).map((s) => s.trim()).where((s) => s.startsWith('https://') || s.startsWith('http://')).take(10).toList();
-      await client.from('verification_requests').insert({
+      if (widget.conversationId != null) {
+        await client.rpc('submit_channel_verification_request', params: {
+          'p_conversation_id': widget.conversationId,
+          'p_category': _category,
+          'p_legal_name': _name.text.trim(),
+          'p_phone': _phone.text.trim().isEmpty ? null : _phone.text.trim(),
+          'p_public_links': publicLinks,
+          'p_explanation': _explanation.text.trim(),
+          'p_evidence_paths': paths,
+        });
+      } else {
+        await client.from('verification_requests').insert({
         'user_id': user.id, 'applicant_type': _type, 'category': _category,
         'legal_name': _name.text.trim(), 'phone': _phone.text.trim().isEmpty ? null : _phone.text.trim(),
         if (_type == 'organization') 'organization_registration_number': _registration.text.trim(),
         if (_type == 'organization') 'organization_national_id': _nationalId.text.trim(),
         'public_links': publicLinks, 'explanation': _explanation.text.trim(), 'evidence_paths': paths,
-      });
+        });
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_t.verificationSubmitted)));
       Navigator.pop(context);
