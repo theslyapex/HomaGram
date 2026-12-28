@@ -157,8 +157,13 @@ begin
     raise exception 'a detailed case reason is required';
   end if;
 
+  -- Bind the report to the exact message and conversation. The live schema
+  -- has separate FKs for message_id and conversation_id, not a composite FK.
   select r.conversation_id into v_conversation_id
   from public.message_reports r
+  join public.messages m
+    on m.id = r.message_id
+   and m.conversation_id = r.conversation_id
   where r.id = p_report_id;
 
   if v_conversation_id is null then
