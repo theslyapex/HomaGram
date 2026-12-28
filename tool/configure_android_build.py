@@ -38,8 +38,8 @@ def main() -> int:
     )
     if "desugar_jdk_libs" not in text:
         text, desugar_n = re.subn(
-            r"(?m)^([ \\t]*)dependencies\\s*\\{",
-            lambda match: match.group(0) + "\\n" + desugar_dependency,
+            r"(?m)^([ \t]*)dependencies\s*\{",
+            lambda match: match.group(0) + "\n" + desugar_dependency,
             text, count=1)
     else:
         desugar_n = 1
@@ -47,9 +47,9 @@ def main() -> int:
     if kotlin:
         if "isCoreLibraryDesugaringEnabled" not in text:
             text, desugar_flag_n = re.subn(
-                r"(?s)(compileOptions\\s*\\{)(.*?)(\\n[ \\t]*\\})",
+                r"(?s)(compileOptions\s*\{)(.*?)(\n[ \t]*\})",
                 lambda match: match.group(1) + match.group(2) +
-                    "\\n        isCoreLibraryDesugaringEnabled = true" + match.group(3),
+                    "\n        isCoreLibraryDesugaringEnabled = true" + match.group(3),
                 text, count=1)
         else:
             desugar_flag_n = 1
@@ -58,7 +58,7 @@ def main() -> int:
             text, desugar_flag_n = re.subn(
                 r"(?s)(compileOptions\\s*\\{)(.*?)(\\n[ \\t]*\\})",
                 lambda match: match.group(1) + match.group(2) +
-                    "\\n        coreLibraryDesugaringEnabled true" + match.group(3),
+                    "\n        coreLibraryDesugaringEnabled true" + match.group(3),
                 text, count=1)
         else:
             desugar_flag_n = 1
