@@ -111,7 +111,7 @@ begin
  else 'درخواست تأیید شما در حال بررسی است.' end);
 end $$;
 
-create or replace function private.search_public_communities_impl(
+drop function if exists public.search_public_communities(text,text,integer,integer);\ndrop function if exists private.search_public_communities_impl(text,text,integer,integer);\n\ncreate function private.search_public_communities_impl(
  p_query text default '', p_kind text default 'all', p_limit integer default 30, p_offset integer default 0
 ) returns table(
  conversation_id uuid, kind text, title text, slug text, description text,
@@ -142,7 +142,7 @@ begin
  limit greatest(1,least(coalesce(p_limit,30),50)) offset greatest(coalesce(p_offset,0),0);
 end $$;
 
-create or replace function public.search_public_communities(
+create function public.search_public_communities(
  p_query text default '',p_kind text default 'all',p_limit integer default 30,p_offset integer default 0
 ) returns table(
  conversation_id uuid,kind text,title text,slug text,description text,member_count bigint,
