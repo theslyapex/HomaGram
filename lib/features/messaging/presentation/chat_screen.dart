@@ -42,6 +42,7 @@ class _ChatScreenState extends State<ChatScreen> {
   List<Map<String, dynamic>> _messages = [];
   RealtimeChannel? _channel;
   RealtimeChannel? _presenceChannel;
+  RealtimeChannel? _channelViewsChannel;
   String _presenceLabel = '';
   bool _loading = true;
   bool _sending = false;
@@ -217,6 +218,12 @@ class _ChatScreenState extends State<ChatScreen> {
         _membersCanSendMedia = row['members_can_send_media'] as bool? ?? true;
         _slowModeSeconds = row['slow_mode_seconds'] as int? ?? 0;
       });
+      if (row['kind'] == 'channel') {
+        _channelViewsChannel = MessagingService.watchChannelMessageViews(
+          widget.conversationId,
+          _applyChannelMessageViewUpdate,
+        );
+      }
       if (row['kind'] == 'direct') await _loadPeerIdentity();
     } catch (error) {
       debugPrint('Conversation metadata unavailable: $error');
@@ -275,6 +282,20 @@ class _ChatScreenState extends State<ChatScreen> {
         }
       },
     );
+  }
+
+  void _applyChannelMessageViewUpdate(Map<String, dynamic> payload) {
+    final messageId = payload['message_id'] as String?;
+    final rawCount = payload['view_count'];
+    if (messageId == null || rawCount is! num || !mounted) return;
+    final index = _messages.indexWhere((message) => message['id'] == messageId);
+    if (index < 0) return;
+
+    final incomingCount = rawCount.toInt();
+    final currentCount = (_messages[index]['view_count'] as num?)?.toInt() ?? 0;
+    if (incomingCount <= currentCount) return;
+
+    setState(() => _messages[index]['view_count'] = incomingCount);
   }
 
   Future<void> _refresh() async {
@@ -554,6 +575,10 @@ class _ChatScreenState extends State<ChatScreen> {
     if (channel != null) MessagingService.removeChannel(channel);
     final presenceChannel = _presenceChannel;
     if (presenceChannel != null) MessagingService.removeChannel(presenceChannel);
+    final channelViewsChannel = _channelViewsChannel;
+    if (channelViewsChannel != null) {
+      MessagingService.removeChannel(channelViewsChannel);
+    }
     super.dispose();
   }
 
