@@ -499,6 +499,27 @@ class _WatchChatSheetState extends State<_WatchChatSheet> {
   int _refreshKey = 0;
   RealtimeChannel? _messagesChannel;
 
+  @override
+  void initState() {
+    super.initState();
+    _messagesChannel = Supabase.instance.client
+        .channel('watch-chat-${widget.conversationId}')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.insert,
+          schema: 'public',
+          table: 'messages',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'conversation_id',
+            value: widget.conversationId,
+          ),
+          callback: (_) {
+            if (mounted) setState(() => _refreshKey++);
+          },
+        )
+        .subscribe();
+  }
+
   Future<List<Map<String, dynamic>>> _load() async {
     final rows = await Supabase.instance.client.from('messages')
         .select('id,sender_id,body,created_at,deleted_at')
