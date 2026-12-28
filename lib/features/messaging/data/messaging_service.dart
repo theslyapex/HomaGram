@@ -814,6 +814,27 @@ class MessagingService {
     return (result as num).toInt();
   }
 
+  static RealtimeChannel watchChannelMessageViewCounts(
+    String conversationId,
+    void Function(Map<String, dynamic>) onUpdate,
+  ) {
+    return _client
+        .channel(
+          'channel:$conversationId:message-views',
+          opts: const RealtimeChannelConfig(private: true),
+        )
+        .onBroadcast(
+          event: 'channel_message_view_count_updated',
+          callback: (payload) {
+            final raw = payload['payload'] is Map
+                ? payload['payload'] as Map
+                : payload;
+            if (raw is Map) onUpdate(Map<String, dynamic>.from(raw));
+          },
+        )
+        .subscribe();
+  }
+
   static Future<void> markConversationRead(String conversationId) async {
     final rows = await _client
         .from('messages')
