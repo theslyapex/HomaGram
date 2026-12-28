@@ -165,6 +165,13 @@ do $$
 declare v_case uuid;
 begin
   select case_id into v_case from moderation_test_cases where label='close-flow';
+  begin
+    perform public.admin_decide_moderation_case(
+      v_case, null, 'Independent second-admin approval for this test case.'
+    );
+    raise exception using errcode = 'ZX001', message = 'null decision was accepted';
+  exception when sqlstate '22023' then null;
+  end;
   perform public.admin_decide_moderation_case(
     v_case, true, 'Independent second-admin approval for this test case.'
   );
@@ -204,6 +211,23 @@ begin
   from public.admin_list_moderation_cases('approved',50,0)
   where case_id = v_case;
   if v_logs <> 3 then raise exception 'expected 3 access logs before close, received %', v_logs; end if;
+end $;
+reset role;
+
+-- An admin who is not assigned to the case cannot close it.
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
+do $
+declare v_case uuid;
+begin
+  select case_id into v_case from moderation_test_cases where label='close-flow';
+  begin
+    perform public.admin_close_moderation_case(
+      v_case, 'Unauthorized closure attempt for the test case.'
+    );
+    raise exception using errcode = 'ZX001', message = 'unassigned admin closed case';
+  exception when sqlstate '42501' then null;
+  end;
 end $;
 reset role;
 
