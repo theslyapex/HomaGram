@@ -57,6 +57,7 @@ class _ChatScreenState extends State<ChatScreen> {
   String _myConversationRole = 'member';
   bool _membersCanSendMessages = true;
   bool _membersCanSendMedia = true;
+  int _slowModeSeconds = 0;
   bool _hasDraft = false;
   int _chatThemeIndex = 0;
   final Set<String> _selectedMessageIds = <String>{};
@@ -136,6 +137,26 @@ class _ChatScreenState extends State<ChatScreen> {
 
   String get _myId => Supabase.instance.client.auth.currentUser!.id;
 
+  bool _canSendUnderSlowMode() {
+    if (_conversationKind != 'group' || _myConversationRole != 'member' ||
+        _slowModeSeconds <= 0) return true;
+    DateTime? lastOwnMessage;
+    for (final message in _messages.reversed) {
+      if (message['sender_id'] == _myId) {
+        lastOwnMessage = DateTime.tryParse(message['created_at'] as String? ?? '')?.toLocal();
+        if (lastOwnMessage != null) break;
+      }
+    }
+    if (lastOwnMessage == null) return true;
+    final remaining = _slowModeSeconds -
+        DateTime.now().difference(lastOwnMessage).inSeconds;
+    if (remaining <= 0) return true;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(_t.slowModeWaitMessage(remaining))),
+    );
+    return false;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -152,7 +173,7 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       final row = await Supabase.instance.client
           .from('conversations')
-          .select('kind,photo_path,description,is_public,public_slug,members_can_send_messages,members_can_send_media')
+          .select('kind,photo_path,description,is_public,public_slug,members_can_send_messages,members_can_send_media,slow_mode_seconds')
           .eq('id', widget.conversationId)
           .maybeSingle();
       if (row == null) return;
@@ -182,6 +203,7 @@ class _ChatScreenState extends State<ChatScreen> {
         _myConversationRole = myRole;
         _membersCanSendMessages = row['members_can_send_messages'] as bool? ?? true;
         _membersCanSendMedia = row['members_can_send_media'] as bool? ?? true;
+        _slowModeSeconds = row['slow_mode_seconds'] as int? ?? 0;
       });
       if (row['kind'] == 'direct') await _loadPeerIdentity();
     } catch (error) {
@@ -313,7 +335,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _pickMedia() async {
-    if (!_canSendMedia) return;
+    if (!_canSendMedia || !_canSendUnderSlowMode()) return;
     final choice = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -402,7 +424,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _sendVoice(Uint8List bytes, Duration duration) async {
-    if (_sending || !_canSendMedia) return;
+    if (_sending || !_canSendMedia || !_canSendUnderSlowMode()) return;
     setState(() => _sending = true);
     try {
       await MessagingService.sendMediaMessage(
@@ -424,7 +446,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _send() async {
-    if (_sending || !_canSendText || _controller.text.trim().isEmpty) return;
+    if (_sending || !_canSendText || !_canSendUnderSlowMode() || _controller.text.trim().isEmpty) return;
     final text = _controller.text;
     _controller.clear();
     setState(() => _sending = true);
@@ -1296,7 +1318,8 @@ class _ChatScreenState extends State<ChatScreen> {
     var membersCanAddMembers = initial['members_can_add_members'] as bool? ?? false;
     var adminsCanChangeInfo = initial['admins_can_change_info'] as bool? ?? true;
     var adminsCanManageMembers = initial['admins_can_manage_members'] as bool? ?? true;
-    final values = await showDialog<List<bool>>(
+    var slowModeSeconds = initial['slow_mode_seconds'] as int? ?? 0;
+    final values = await showDialog<List<dynamic>>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
@@ -1318,6 +1341,38 @@ class _ChatScreenState extends State<ChatScreen> {
                   title: Text(_t.sendImagesFiles),
                   value: membersCanSendMedia,
                   onChanged: (v) => setDialogState(() => membersCanSendMedia = v),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(_t.groupSlowMode,
+                    style: const TextStyle(fontWeight: FontWeight.w800)),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_t.groupSlowModeDescription,
+                        style: Theme.of(dialogContext).textTheme.bodySmall),
+                      const SizedBox(height: 6),
+                      DropdownButton<int>(
+                        isExpanded: true,
+                        value: slowModeSeconds,
+                        items: [
+                          DropdownMenuItem(value: 0, child: Text(_t.slowModeOff)),
+                          for (final seconds in [5, 10, 15, 30, 60])
+                            DropdownMenuItem(
+                              value: seconds,
+                              child: Text(_t.slowModeSeconds(seconds)),
+                            ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) setDialogState(() => slowModeSeconds = value);
+                        },
+                      ),
+                    ],
+                  ),
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -1349,7 +1404,7 @@ class _ChatScreenState extends State<ChatScreen> {
             FilledButton(
               onPressed: () => Navigator.pop(dialogContext, [
                 membersCanSendMessages, membersCanSendMedia, membersCanAddMembers,
-                adminsCanChangeInfo, adminsCanManageMembers,
+                adminsCanChangeInfo, adminsCanManageMembers, slowModeSeconds,
               ]),
               child: Text(_t.savePermissions),
             ),
@@ -1367,6 +1422,13 @@ class _ChatScreenState extends State<ChatScreen> {
         adminsCanChangeInfo: values[3],
         adminsCanManageMembers: values[4],
       );
+      await MessagingService.updateGroupSlowMode(
+        conversationId: conversationId,
+        seconds: values[5] as int,
+      );
+      if (conversationId == widget.conversationId) {
+        setState(() => _slowModeSeconds = values[5] as int);
+      }
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(_t.groupPermissionsUpdated)),
       );
@@ -1527,7 +1589,7 @@ class _ChatScreenState extends State<ChatScreen> {
       // Fetch the conversation row separately from its optional channel row.
       // A nested PostgREST relationship can fail for group/direct conversations.
       final info = await Supabase.instance.client.from('conversations')
-          .select('kind,title,photo_path,description,is_public,public_slug,members_can_send_messages,members_can_send_media,members_can_add_members,admins_can_change_info,admins_can_manage_members')
+          .select('kind,title,photo_path,description,is_public,public_slug,members_can_send_messages,members_can_send_media,members_can_add_members,admins_can_change_info,admins_can_manage_members,slow_mode_seconds')
           .eq('id', widget.conversationId).single();
       final isGroup = info['kind'] == 'group';
       final isChannel = info['kind'] == 'channel';
