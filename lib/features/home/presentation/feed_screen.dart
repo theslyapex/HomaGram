@@ -1104,7 +1104,7 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
   Future<void> _load() async {
     try {
       final rows = await AuthService.client.from('post_comments')
-        .select('id,user_id,parent_id,body,created_at,audio_path,audio_duration_ms')
+        .select('id,user_id,parent_id,body,created_at,audio_path,audio_duration_ms,watch_session_id')
         .eq('post_id', widget.postId).order('created_at');
       final ids = rows.map((e) => e['user_id'] as String).toSet().toList();
       final profiles = ids.isEmpty ? <dynamic>[] : await AuthService.client.from('profiles')
@@ -1286,6 +1286,12 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
                       const SizedBox(width: 4),
                       HomaGramVerifiedBadge(userId: c['user_id'] as String?),
                     ]),
+                    if (c['watch_session_id'] != null) ...[
+                      const SizedBox(height: 3),
+                      const Text('از تماشای دونفره',
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700,
+                          color: Color(0xFF3195F5))),
+                    ],
                     const SizedBox(height: 5),
                     if (c['body'] != null)
                       Text(c['body'] as String, style: const TextStyle(height: 1.75, fontSize: 13)),
