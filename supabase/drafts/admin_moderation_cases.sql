@@ -1,9 +1,9 @@
 -- DRAFT ONLY: do not apply to production until reviewed and explicitly approved.
--- Access is limited to the case creator and its independent approver.
+-- Single-admin mode: only the authenticated admin may act; all sensitive reads are case-bound, time-limited, and audited.
 -- Conversation/member/message statistics are pre-aggregated to avoid join fan-out.
 -- Conversation deletion is restricted while a case exists so its audit trail is retained.
 -- Admin access to private conversation content is case-bound, time-limited, and audited.
--- Conversation index exposes metadata only; message bodies require a second-admin-approved case.
+-- Conversation index exposes metadata only; message bodies require a report-backed, explicitly approved case.
 
 create table if not exists private.moderation_cases (
   id uuid primary key default gen_random_uuid(),
@@ -24,8 +24,6 @@ create table if not exists private.moderation_cases (
   closed_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  constraint moderation_case_distinct_approver
-    check (approved_by is null or approved_by <> created_by),
   constraint moderation_case_approval_fields
     check (
       (status <> 'approved' or (approved_by is not null and approved_at is not null
@@ -212,10 +210,6 @@ begin
   for update;
 
   if not found then raise exception 'open case not found'; end if;
-  if v_case.created_by = v_actor then
-    raise exception 'case creator cannot approve their own case';
-  end if;
-
   if p_approve then
     update private.moderation_cases
     set status = 'approved', approved_by = v_actor, approved_at = now(),
