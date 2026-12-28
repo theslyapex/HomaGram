@@ -65,7 +65,7 @@ class _LinkifiedTextState extends State<LinkifiedText> {
   @override
   Widget build(BuildContext context) {
     final pattern = RegExp(
-      r'(https?://[^\s<>()\[\]{}"''،؛]+|www\.[^\s<>()\[\]{}"''،؛]+|(?<![\p{L}\p{N}_])#[\p{L}\p{N}_]{2,})',
+      r'''(https?://[^\s<>()\[\]{}"،؛]+|www\.[^\s<>()\[\]{}"،؛]+|(?<![\p{L}\p{N}_])#[\p{L}\p{N}_]{2,})''',
       unicode: true,
       caseSensitive: false,
     );
