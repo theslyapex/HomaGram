@@ -96,8 +96,8 @@ begin
     from public.official_announcements
     where status = 'scheduled' and scheduled_at <= now()
     order by scheduled_at asc
-    for update skip locked
     limit 100
+    for update skip locked
   loop
     perform public.publish_official_announcement_internal(v_announcement_id);
     v_processed := v_processed + 1;
