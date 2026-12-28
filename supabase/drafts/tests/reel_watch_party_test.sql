@@ -107,6 +107,9 @@ select public.create_reel_watch_shared_like(
   current_setting('test.session_id')::uuid,
   '30000000-0000-4000-8000-000000000001'
 );
+select public.send_reel_watch_reaction(
+  current_setting('test.session_id')::uuid, '🔥'
+);
 do $$
 begin
   if (select count(*) from public.post_likes
@@ -118,8 +121,8 @@ begin
     raise exception 'Shared-like provenance ledger missing or duplicated';
   end if;
   if (select count(*) from public.reel_watch_session_events
-      where session_id = current_setting('test.session_id')::uuid) <> 2 then
-    raise exception 'Expected ordered navigation and shared-like events';
+      where session_id = current_setting('test.session_id')::uuid) <> 3 then
+    raise exception 'Expected ordered navigation, shared-like and reaction events';
   end if;
   if public.create_reel_watch_shared_like(
       current_setting('test.session_id')::uuid,
@@ -160,7 +163,7 @@ $$;
 select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', false);
 select public.create_reel_watch_invite(
   '20000000-0000-4000-8000-000000000001'
-) as blocked_session_id \\gset
+) as blocked_session_id \gset
 select set_config('test.blocked_session_id', :'blocked_session_id', false);
 select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', false);
 select public.respond_reel_watch_invite(current_setting('test.blocked_session_id')::uuid, true);
