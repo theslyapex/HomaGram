@@ -48,7 +48,8 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
         try {
           item['photo_url'] = await Supabase.instance.client.storage
               .from('conversation-photos').createSignedUrl(photoPath, 3600);
-        } catch (_) {
+        } catch (error) {
+          debugPrint('Discovery photo signing failed for $photoPath: $error');
           item['photo_url'] = null;
         }
       }));
@@ -516,7 +517,7 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
                                       if (item['is_verified'] == true) ...[
                                         const SizedBox(width: 4),
                                         const Icon(Icons.verified_rounded,
-                                          color: Color(0xFF3195F5), size: 16),
+                                          color: Color(0xFF1687F8), size: 20),
                                       ],
                                     ],
                                   ),
