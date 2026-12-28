@@ -8,6 +8,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:gal/gal.dart';
 import 'package:screen_protector/screen_protector.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 import 'voice_message_widgets.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -57,6 +58,68 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _membersCanSendMessages = true;
   bool _membersCanSendMedia = true;
   bool _hasDraft = false;
+  int _chatThemeIndex = 0;
+
+  static const List<Color> _chatThemes = [
+    Color(0xFF6750A4), Color(0xFF087F8C), Color(0xFF2563EB),
+    Color(0xFFB45309), Color(0xFFBE185D), Color(0xFF475569),
+  ];
+
+  Color get _chatAccent => _chatThemeIndex == 0
+      ? Theme.of(context).colorScheme.primary
+      : _chatThemes[_chatThemeIndex];
+
+  Future<void> _loadChatTheme() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getInt('homagram_chat_theme_${widget.conversationId}') ?? 0;
+    if (mounted && saved >= 0 && saved < _chatThemes.length) {
+      setState(() => _chatThemeIndex = saved);
+    }
+  }
+
+  Future<void> _selectChatTheme() async {
+    final isFa = Localizations.localeOf(context).languageCode == 'fa';
+    final selected = await showModalBottomSheet<int>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(isFa ? 'تم گفتگو' : 'Chat theme', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 8),
+          Text(isFa ? 'رنگ حباب‌ها و عناصر گفتگو را انتخاب کن' : 'Choose the accent for bubbles and chat controls', style: Theme.of(sheetContext).textTheme.bodySmall),
+          const SizedBox(height: 18),
+          Wrap(spacing: 14, runSpacing: 14, children: [
+            for (var i = 0; i < _chatThemes.length; i++)
+              InkWell(
+                borderRadius: BorderRadius.circular(30),
+                onTap: () => Navigator.pop(sheetContext, i),
+                child: Container(
+                  width: 48, height: 48,
+                  decoration: BoxDecoration(
+                    color: i == 0 ? Theme.of(sheetContext).colorScheme.primary : _chatThemes[i],
+                    shape: BoxShape.circle,
+                    border: Border.all(color: _chatThemeIndex == i ? Theme.of(sheetContext).colorScheme.onSurface : Colors.transparent, width: 3),
+                  ),
+                  child: _chatThemeIndex == i ? const Icon(Icons.check_rounded, color: Colors.white) : null,
+                ),
+              ),
+          ]),
+          const SizedBox(height: 18),
+          Container(
+            width: double.infinity, padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: (_chatThemeIndex == 0 ? Theme.of(sheetContext).colorScheme.primary : _chatThemes[_chatThemeIndex]).withValues(alpha: .13), borderRadius: BorderRadius.circular(16)),
+            child: Text(isFa ? 'پیش‌نمایش ظاهر پیام‌ها' : 'Message appearance preview', style: const TextStyle(fontWeight: FontWeight.w700)),
+          ),
+        ]),
+      ),
+    );
+    if (selected == null || !mounted) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('homagram_chat_theme_${widget.conversationId}', selected);
+    if (mounted) setState(() => _chatThemeIndex = selected);
+  }
 
   void _onComposerChanged() {
     final hasDraft = _controller.text.trim().isNotEmpty;
@@ -76,6 +139,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     _controller.addListener(_onComposerChanged);
+    _loadChatTheme();
     _refresh();
     _loadConversationMetadata();
     _channel = MessagingService.watchConversation(widget.conversationId, _refresh);
@@ -559,7 +623,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                   margin: const EdgeInsets.only(bottom: 9),
                                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                                   decoration: BoxDecoration(
-                                    color: mine ? colors.primaryContainer : colors.surfaceContainerHighest,
+                                    color: mine ? Color.alphaBlend(_chatAccent.withValues(alpha: .20), colors.surfaceContainerHighest) : colors.surfaceContainerHighest,
                                     borderRadius: BorderRadius.only(
                                       topLeft: const Radius.circular(18),
                                       topRight: const Radius.circular(18),
@@ -589,7 +653,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                           decoration: BoxDecoration(
                                             color: colors.surface.withValues(alpha: .55),
                                             borderRadius: BorderRadius.circular(9),
-                                            border: Border(right: BorderSide(color: colors.primary, width: 3)),
+                                            border: Border(right: BorderSide(color: _chatAccent, width: 3)),
                                           ),
                                           child: Text(
                                             _t.replyPrefix(message['reply_to_body'] as String? ?? _t.replyFallback),
@@ -603,7 +667,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                       if (message['forwarded_from_display_name'] != null && !deleted)
                                         Align(alignment: Alignment.centerRight, child: Text(
                                           _t.forwardedFrom(message['forwarded_from_display_name'] as String),
-                                          style: TextStyle(fontSize: 10, color: colors.primary, fontWeight: FontWeight.w700),
+                                          style: TextStyle(fontSize: 10, color: _chatAccent, fontWeight: FontWeight.w700),
                                         )),
                                       if (deleted)
                                         Text(_t.messageDeletedBy(message['deleted_by_name'] as String? ?? _t.userFallback),
@@ -698,8 +762,8 @@ class _ChatScreenState extends State<ChatScreen> {
                               tooltip: _canSendMedia ? _t.addMedia : _t.mediaSendingDisabled,
                               onPressed: _sending || !_canSendMedia ? null : _pickMedia,
                               style: IconButton.styleFrom(
-                                backgroundColor: colors.primary.withValues(alpha: .10),
-                                foregroundColor: colors.primary,
+                                backgroundColor: _chatAccent.withValues(alpha: .10),
+                                foregroundColor: _chatAccent,
                                 fixedSize: const Size(42, 42),
                               ),
                               icon: const Icon(Icons.add_rounded, size: 25),
@@ -740,7 +804,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                     onPressed: _sending || !_canSendText ? null : _send,
                                     style: IconButton.styleFrom(
                                       fixedSize: const Size(44, 44),
-                                      backgroundColor: colors.primary,
+                                      backgroundColor: _chatAccent,
                                       foregroundColor: colors.onPrimary,
                                     ),
                                     icon: _sending
@@ -1543,6 +1607,15 @@ class _ChatScreenState extends State<ChatScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _selectChatTheme,
+                      icon: Icon(Icons.palette_outlined, color: _chatAccent),
+                      label: Text(isPersianUi ? 'شخصی‌سازی تم گفتگو' : 'Customize chat theme'),
+                    ),
+                  ),
                   Row(children: [
                     Expanded(child: OutlinedButton.icon(
                       onPressed: _showSharedMedia,
