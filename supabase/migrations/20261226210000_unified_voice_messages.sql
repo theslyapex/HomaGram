@@ -2,7 +2,7 @@
 alter table public.message_attachments
   add column if not exists duration_ms integer;
 
-do $
+do $$
 begin
   if not exists (
     select 1 from pg_constraint
@@ -14,7 +14,7 @@ begin
       check (duration_ms is null or duration_ms between 500 and 300000);
   end if;
 end;
-$;
+$$;
 
 alter table public.post_comments
   alter column body drop not null,
