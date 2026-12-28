@@ -674,6 +674,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                   ),
                                   child: GestureDetector(
                                     onLongPress: () => _toggleMessageSelection(message),
+                                    onDoubleTap: () => _messageActions(message),
                                     onTap: _selectedMessageIds.isNotEmpty
                                         ? () => _toggleMessageSelection(message)
                                         : null,
