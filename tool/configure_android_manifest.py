@@ -1,13 +1,44 @@
 #!/usr/bin/env python3
-"""Configure HomaGram Android permissions, Firebase metadata and auth callback."""
+"""Configure HomaGram Android permissions, Firebase metadata and notification resources."""
 from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
 
 manifest = Path("android/app/src/main/AndroidManifest.xml")
-android_ns = "http://schemas.android.com/apk/res/android"
+res = Path("android/app/src/main/res")
+android_ns = "http://schemas.android.com/apk/res"
 ET.register_namespace("android", android_ns)
 android = f"{{{android_ns}}}"
+
+def set_metadata(application: ET.Element, name: str, value: str) -> None:
+    item = next((entry for entry in application.findall("meta-data")
+                 if entry.get(android + "name") == name), None)
+    if item is None:
+        item = ET.SubElement(application, "meta-data")
+        item.set(android + "name", name)
+    item.set(android + "value", value)
+
+def write_notification_resources() -> None:
+    drawable, values, raw = res / "drawable", res / "values", res / "raw"
+    for folder in (drawable, values, raw):
+        folder.mkdir(parents=True, exist_ok=True)
+    (drawable / "ic_stat_homagram.xml").write_text(
+        """<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M4,3h3v7h10V3h3v18h-3v-8H7v8H4z" />
+</vector>
+""", encoding="utf-8")
+    (values / "homagram_notification_colors.xml").write_text(
+        "<resources>\n    <color name=\"homagram_notification_color\">#3195F5</color>\n</resources>\n",
+        encoding="utf-8")
+    (raw / "keep.xml").write_text(
+        """<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_homagram" />
+""", encoding="utf-8")
 
 def main() -> int:
     if not manifest.exists():
@@ -49,27 +80,25 @@ def main() -> int:
     if application is None:
         print("application element not found in AndroidManifest.xml", file=sys.stderr)
         return 1
-    # Use the exact public product name in Android launcher and App info.
     application.set(android + "label", "HomaGram")
-    # Keep the icon shown by Android Settings/App info identical to the launcher icon.
     application.set(android + "icon", "@mipmap/ic_launcher")
-    # flutter_launcher_icons generates ic_launcher reliably; do not reference a
-    # round-icon resource that may not exist in generated Android scaffolds.
     application.attrib.pop(android + "roundIcon", None)
-    fid_metadata = "firebase_messaging_installation_id_enabled"
-    if not any(item.get(android + "name") == fid_metadata
-               for item in application.findall("meta-data")):
-        metadata = ET.SubElement(application, "meta-data")
-        metadata.set(android + "name", fid_metadata)
-        metadata.set(android + "value", "true")
+    set_metadata(application, "firebase_messaging_installation_id_enabled", "true")
+    set_metadata(application, "com.google.firebase.messaging.default_notification_icon",
+                 "@drawable/ic_stat_homagram")
+    set_metadata(application, "com.google.firebase.messaging.default_notification_color",
+                 "@color/homagram_notification_color")
+    set_metadata(application, "com.google.firebase.messaging.default_notification_channel_id",
+                 "homagram_general")
     cropper_name = "com.yalantis.ucrop.UCropActivity"
     if not any(item.get(android + "name") == cropper_name for item in application.findall("activity")):
         cropper = ET.SubElement(application, "activity")
         cropper.set(android + "name", cropper_name)
         cropper.set(android + "screenOrientation", "portrait")
         cropper.set(android + "theme", "@style/Theme.AppCompat.Light.NoActionBar")
+    write_notification_resources()
     tree.write(manifest, encoding="utf-8", xml_declaration=True)
-    print(f"Configured {manifest}")
+    print(f"Configured {manifest}, HomaGram notification icon, color and default channel.")
     return 0
 
 if __name__ == "__main__":
