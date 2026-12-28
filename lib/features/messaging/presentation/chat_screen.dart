@@ -1491,30 +1491,71 @@ class _ChatScreenState extends State<ChatScreen> {
         members = await MessagingService.loadConversationMembers(widget.conversationId);
       }
 
+      final isDirect = !isGroup && !isChannel;
+      final heroTitle = isDirect
+          ? (_peerDisplayName ?? widget.title)
+          : ((info['title'] as String?) ?? (isChannel ? _t.channel : _t.group));
+      final heroPhotoUrl = isDirect ? (_peerAvatarUrl ?? infoPhotoUrl) : infoPhotoUrl;
+      final memberCount = members.length;
+      final isPersianUi = Localizations.localeOf(context).languageCode == 'fa';
+
       await showModalBottomSheet<void>(
-        context: context, isScrollControlled: true, useSafeArea: true, showDragHandle: true,
+        context: context, isScrollControlled: true, useSafeArea: true,
+        showDragHandle: true, backgroundColor: Theme.of(context).colorScheme.surface,
         builder: (sheetContext) => StatefulBuilder(
           builder: (sheetContext, setSheetState) => SizedBox(
-            height: MediaQuery.sizeOf(sheetContext).height * .72,
+            height: MediaQuery.sizeOf(sheetContext).height * .94,
             child: Column(children: [
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-                child: Row(children: [
+                padding: const EdgeInsets.fromLTRB(18, 8, 18, 14),
+                child: Column(children: [
+                  Container(
+                    width: 46, height: 4,
+                    decoration: BoxDecoration(
+                      color: Theme.of(sheetContext).colorScheme.outlineVariant,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
                   CircleAvatar(
-                    radius: 23,
+                    radius: 39,
                     backgroundColor: Theme.of(sheetContext).colorScheme.primaryContainer,
-                    backgroundImage: infoPhotoUrl == null ? null : NetworkImage(infoPhotoUrl!),
-                    child: infoPhotoUrl == null
-                        ? Icon(isChannel ? Icons.campaign_outlined : Icons.groups_rounded)
+                    backgroundImage: heroPhotoUrl == null ? null : NetworkImage(heroPhotoUrl),
+                    child: heroPhotoUrl == null
+                        ? Icon(isChannel ? Icons.campaign_outlined
+                            : isGroup ? Icons.groups_rounded : Icons.person_outline_rounded,
+                            size: 34)
                         : null,
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(child: Text(
-                    (info['title'] as String?) ?? (isChannel ? _t.channel : isGroup ? _t.group : widget.title),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
-                  )),
+                  const SizedBox(height: 12),
+                  Text(heroTitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 5),
+                  Text(
+                    isDirect
+                        ? (isPersianUi ? 'گفتگوی خصوصی' : 'Private conversation')
+                        : isPersianUi
+                            ? '$memberCount عضو'
+                            : '$memberCount members',
+                    style: TextStyle(
+                      color: Theme.of(sheetContext).colorScheme.onSurfaceVariant,
+                      fontSize: 13,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(children: [
+                    Expanded(child: OutlinedButton.icon(
+                      onPressed: _showSharedMedia,
+                      icon: const Icon(Icons.photo_library_outlined),
+                      label: Text(isPersianUi ? 'رسانه‌ها' : 'Media'),
+                    )),
+                    const SizedBox(width: 10),
+                    Expanded(child: OutlinedButton.icon(
+                      onPressed: _searchMessages,
+                      icon: const Icon(Icons.search_rounded),
+                      label: Text(isPersianUi ? 'جست‌وجو' : 'Search'),
+                    )),
+                  ]),
                 ]),
               ),
               Padding(
@@ -1871,17 +1912,17 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                 ),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                child: Card(
-                  margin: EdgeInsets.zero,
-                  child: ListTile(
-                    leading: const Icon(Icons.photo_library_outlined),
-                    title: Text(Localizations.localeOf(sheetContext).languageCode == 'fa'
-                      ? 'رسانه‌های اشتراکی' : 'Shared media'),
-                    subtitle: Text(Localizations.localeOf(sheetContext).languageCode == 'fa'
-                      ? 'عکس‌ها، ویدیوها و فایل‌های این گفتگو' : 'Photos, videos and files in this chat'),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: _showSharedMedia,
+                padding: const EdgeInsets.fromLTRB(18, 10, 18, 6),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    isPersianUi ? (isDirect ? 'اطلاعات گفتگو' : 'اعضای گفتگو')
+                        : (isDirect ? 'Conversation details' : 'Conversation members'),
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: Theme.of(sheetContext).colorScheme.onSurface,
+                    ),
                   ),
                 ),
               ),
