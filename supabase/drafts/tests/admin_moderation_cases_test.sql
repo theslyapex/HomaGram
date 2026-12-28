@@ -194,11 +194,17 @@ begin
   select case_id into v_case from moderation_test_cases where label='close-flow';
   select count(*) into v_count from public.admin_read_case_messages(v_case,100,0);
   if v_count <> 2 then raise exception 'expected 2 messages, received %', v_count; end if;
+end $;
+-- Separate statement/snapshot verifies the access log written by the preceding read.
+do $
+declare v_case uuid; v_logs bigint;
+begin
+  select case_id into v_case from moderation_test_cases where label='close-flow';
   select access_log_count into v_logs
   from public.admin_list_moderation_cases('approved',50,0)
   where case_id = v_case;
   if v_logs <> 3 then raise exception 'expected 3 access logs before close, received %', v_logs; end if;
-end $$;
+end $;
 reset role;
 
 -- Assigned creator can close; message access is revoked immediately.
