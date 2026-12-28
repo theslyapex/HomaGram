@@ -1,10 +1,13 @@
 -- DRAFT ONLY: do not apply to production until reviewed and explicitly approved.
+-- Access is limited to the case creator and its independent approver.
+-- Conversation/member/message statistics are pre-aggregated to avoid join fan-out.
+-- Conversation deletion is restricted while a case exists so its audit trail is retained.
 -- Admin access to private conversation content is case-bound, time-limited, and audited.
 -- Conversation index exposes metadata only; message bodies require a second-admin-approved case.
 
 create table if not exists private.moderation_cases (
   id uuid primary key default gen_random_uuid(),
-  conversation_id uuid not null references public.conversations(id) on delete cascade,
+  conversation_id uuid not null references public.conversations(id) on delete restrict,
   message_report_id uuid not null references public.message_reports(id) on delete restrict,
   category text not null check (category in (
     'credible_threat', 'harassment', 'fraud', 'exploitation',
@@ -34,6 +37,8 @@ create index if not exists moderation_cases_conversation_created_idx
   on private.moderation_cases (conversation_id, created_at desc);
 create index if not exists moderation_cases_status_created_idx
   on private.moderation_cases (status, created_at desc);
+create unique index if not exists moderation_cases_report_unique_idx
+  on private.moderation_cases (message_report_id);
 
 create table if not exists private.moderation_case_access_logs (
   id uuid primary key default gen_random_uuid(),
@@ -79,20 +84,33 @@ begin
   end if;
 
   return query
+  with member_stats as (
+    select cm.conversation_id,
+           count(*)::bigint as member_count,
+           coalesce(array_agg(
+             case when p.username is not null then '@' || p.username
+                  else coalesce(p.display_name, 'کاربر') end
+             order by coalesce(p.username, p.display_name)
+           ), array[]::text[]) as participant_labels
+    from public.conversation_members cm
+    left join public.profiles p on p.id = cm.user_id
+    where cm.left_at is null
+    group by cm.conversation_id
+  ), message_stats as (
+    select m.conversation_id, count(*)::bigint as message_count,
+           max(m.created_at) as last_message_at
+    from public.messages m
+    group by m.conversation_id
+  )
   select c.id, c.kind, c.title, c.created_at,
-         coalesce(max(m.created_at), c.updated_at) as last_activity_at,
-         count(distinct cm.user_id) as member_count,
-         count(distinct m.id) as message_count,
-         coalesce(array_agg(distinct
-           case when p.username is not null then '@' || p.username else p.display_name end
-         ) filter (where p.id is not null), array[]::text[]) as participant_labels
+         coalesce(ms.last_message_at, c.updated_at) as last_activity_at,
+         coalesce(members.member_count, 0)::bigint,
+         coalesce(ms.message_count, 0)::bigint,
+         coalesce(members.participant_labels, array[]::text[])
   from public.conversations c
-  left join public.conversation_members cm
-    on cm.conversation_id = c.id and cm.left_at is null
-  left join public.profiles p on p.id = cm.user_id
-  left join public.messages m on m.conversation_id = c.id
-  group by c.id, c.kind, c.title, c.created_at, c.updated_at
-  order by coalesce(max(m.created_at), c.updated_at) desc
+  left join member_stats members on members.conversation_id = c.id
+  left join message_stats ms on ms.conversation_id = c.id
+  order by coalesce(ms.last_message_at, c.updated_at) desc
   limit least(greatest(coalesce(p_limit, 50), 1), 100)
   offset greatest(coalesce(p_offset, 0), 0);
 end;
@@ -225,6 +243,10 @@ begin
      or v_case.access_expires_at is null
      or v_case.access_expires_at <= now() then
     raise exception 'active approved case required' using errcode = '42501';
+  end if;
+  -- Only the case creator and the independent approver may inspect its messages.
+  if v_actor not in (v_case.created_by, v_case.approved_by) then
+    raise exception 'not assigned to this moderation case' using errcode = '42501';
   end if;
 
   v_reason := 'Approved case-bound review; case=' || p_case_id::text;
