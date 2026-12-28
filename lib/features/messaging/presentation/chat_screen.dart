@@ -1197,11 +1197,9 @@ class _ChatScreenState extends State<ChatScreen> {
                     curve: Curves.easeOut,
                     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
                     decoration: BoxDecoration(
-                      color: colors.surfaceContainerHighest.withValues(alpha: .72),
+                      color: Colors.white,
                       borderRadius: BorderRadius.circular(30),
-                      border: Border.all(
-                        color: colors.outlineVariant.withValues(alpha: .55),
-                      ),
+                      border: Border.all(color: Colors.white),
                     ),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
