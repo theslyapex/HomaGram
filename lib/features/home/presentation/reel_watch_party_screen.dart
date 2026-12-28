@@ -88,6 +88,7 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
         _loading = false;
       });
       await _initializeVideo();
+      await _refreshSharedLike();
       _channel = ReelWatchService.watchSession(
         sessionId: widget.sessionId,
         onSnapshot: _applySnapshot,
@@ -149,7 +150,10 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
     setState(() => _session = session);
     if (changedReel) {
       _applyingRemote = true;
-      setState(() => _index = targetIndex);
+      setState(() {
+        _index = targetIndex;
+        _liked = false;
+      });
       if (_pageController.hasClients) {
         await _pageController.animateToPage(
           targetIndex,
@@ -158,6 +162,7 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
         );
       }
       await _initializeVideo();
+      await _refreshSharedLike();
       _applyingRemote = false;
     }
     await _syncPlayback(session);
@@ -307,6 +312,19 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
     final playing = controller.value.isPlaying;
     await _sendState(playing ? 'pause' : 'play',
       positionMs: controller.value.position.inMilliseconds);
+  }
+
+  Future<void> _refreshSharedLike() async {
+    final reel = _current;
+    if (reel == null) return;
+    try {
+      final row = await _client.from('reel_watch_shared_likes')
+          .select('post_id')
+          .eq('session_id', widget.sessionId)
+          .eq('post_id', reel['id'] as String)
+          .maybeSingle();
+      if (mounted) setState(() => _liked = row != null);
+    } catch (_) {}
   }
 
   Future<void> _sendReaction(String emoji) async {
