@@ -495,7 +495,7 @@ returns bigint
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   v_uid uuid := auth.uid();
   v_session public.reel_watch_sessions%rowtype;
@@ -527,7 +527,7 @@ begin
   );
   return v_sequence;
 end;
-$;
+$$;
 
 create or replace function private.end_reel_watch_session(
   p_session_id uuid,
