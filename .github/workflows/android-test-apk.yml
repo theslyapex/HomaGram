@@ -28,8 +28,10 @@ jobs:
         with:
           flutter-version: '3.35.7'
           cache: true
-      - name: Generate Android platform scaffold
-        run: flutter create --platforms=android --project-name homagram --org com.homagram .
+      - name: Generate clean Android platform scaffold
+        run: |
+          rm -rf android
+          flutter create --platforms=android --project-name homagram --org com.homagram .
       - name: Configure Android manifest
         run: python3 tool/configure_android_manifest.py
       - name: Configure Android build
