@@ -829,7 +829,7 @@ class MessagingService {
             final raw = payload['payload'] is Map
                 ? payload['payload'] as Map
                 : payload;
-            if (raw is Map) onUpdate(Map<String, dynamic>.from(raw));
+            onUpdate(Map<String, dynamic>.from(raw));
           },
         )
         .subscribe();
