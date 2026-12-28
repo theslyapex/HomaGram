@@ -21,6 +21,13 @@ insert into public.conversations(id,kind,title) values ('10000000-0000-0000-0000
 insert into public.conversation_members(conversation_id,user_id) values ('10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001'),('10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000004'),('10000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000002');
 insert into public.messages(id,conversation_id,sender_id,message_type,body) values ('20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','text','fixture message one'),('20000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000004','text','fixture message two'),('20000000-0000-0000-0000-000000000003','10000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000002','text','unrelated fixture message');
 insert into public.message_reports(id,conversation_id,reporter_id,sender_id) values ('30000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000004','00000000-0000-0000-0000-000000000001'),('30000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000004');
+-- Deliberately inconsistent pair: message belongs to conversation 1, report claims conversation 2.
+insert into public.message_reports(id,message_id,conversation_id,reporter_id,sender_id)
+values ('30000000-0000-0000-0000-000000000003',
+        '20000000-0000-0000-0000-000000000001',
+        '10000000-0000-0000-0000-000000000002',
+        '00000000-0000-0000-0000-000000000004',
+        '00000000-0000-0000-0000-000000000001');
 \ir ../admin_moderation_cases.sql
 create temporary table moderation_test_cases (label text primary key, case_id uuid);
 grant all on moderation_test_cases to authenticated;
@@ -66,10 +73,12 @@ reset role;
 set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
 insert into moderation_test_cases values ('close-flow',public.admin_open_moderation_case('30000000-0000-0000-0000-000000000001','harassment','A documented moderation reason that is long enough for the case record.'));
-do $$ begin
+do $ begin
  begin perform public.admin_open_moderation_case('39999999-0000-0000-0000-000000000999','harassment','A documented moderation reason that is long enough for the case record.'); raise exception using errcode='ZX001',message='case opened without report';
  exception when sqlstate 'P0001' then null; end;
-end $$;
+ begin perform public.admin_open_moderation_case('30000000-0000-0000-0000-000000000003','harassment','A documented moderation reason for a deliberately mismatched report.'); raise exception using errcode='ZX001',message='case opened for mismatched message/conversation';
+ exception when sqlstate 'P0001' then null; end;
+end $;
 do $$ declare v_case uuid; begin
  select case_id into v_case from moderation_test_cases where label='close-flow';
  begin perform public.admin_decide_moderation_case(v_case,true,'Independent approval decision reason for test.'); raise exception using errcode='ZX001',message='creator self-approved';
