@@ -1113,6 +1113,29 @@ class MessagingService {
     return logs;
   }
 
+  static Future<Map<String, dynamic>> loadChannelEngagementSettings(
+    String conversationId,
+  ) async {
+    final result = await _client.rpc('get_channel_engagement_settings', params: {
+      'p_conversation_id': conversationId,
+    });
+    return Map<String, dynamic>.from(result as Map);
+  }
+
+  static Future<void> updateChannelEngagementSettings({
+    required String conversationId,
+    required String welcomeMessage,
+    required bool reactionsEnabled,
+    required List<String> allowedReactions,
+  }) async {
+    await _client.rpc('update_channel_engagement_settings', params: {
+      'p_conversation_id': conversationId,
+      'p_welcome_message': welcomeMessage,
+      'p_reactions_enabled': reactionsEnabled,
+      'p_allowed_reactions': allowedReactions,
+    });
+  }
+
   static Future<String> loadChannelTitle(String conversationId) async {
     final row = await _client.from('conversations')
         .select('title').eq('id', conversationId).single();
