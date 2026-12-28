@@ -32,13 +32,12 @@
 ## Status
 This is a draft SQL proposal only. It has not been applied to any database and is not yet a production migration.
 
-
-## Case queue API added in the draft
+## Case queue API
 - `admin_list_moderation_cases` returns case workflow metadata, creator/approver labels, expiry, and access-log count.
 - It does not return message text, attachment paths, or media URLs.
 - Status filtering is allowlisted and pagination is capped.
 
-## Required validation matrix (not yet executed)
+## Validation matrix
 | Scenario | Expected result |
 |---|---|
 | Unauthenticated caller invokes any admin RPC | Denied |
@@ -53,27 +52,12 @@ This is a draft SQL proposal only. It has not been applied to any database and i
 | Direct authenticated SELECT on private case/log tables | Denied |
 | Non-allowlisted status/category/action supplied | Constraint or validation error |
 
-The repository currently has Flutter unit/widget tests but no established database integration-test harness. These SQL authorization scenarios must be run in an isolated Supabase local/test database before this draft is converted into a deployable migration. Flutter CI alone cannot validate SQL behavior.
+The isolated PostgreSQL 16 fixture test passed on the earlier SQL revision (Actions run #12). The latest query optimization has not yet been rerun. This harness validates a minimal Supabase-shaped fixture, not the complete production schema.
 
-
-## Additional security and query review (2026-12-28)
+## Security and query review (2026-12-28)
 - Private RPC execution is explicitly revoked from `PUBLIC` and `anon`, then granted to `authenticated`; each RPC still performs its own admin check.
 - Reading a case's messages is restricted to the case creator and the independent approver, not every admin.
 - A report can open at most one moderation case (unique report index).
 - Conversation deletion is restricted while a case exists, preserving the case and access-log audit trail.
-- Conversation members and messages are pre-aggregated separately before joining the index, avoiding member/message join fan-out and inflated counts.
-
-These are source-level review changes only. They have not yet been executed against PostgreSQL; syntax, grants, plans and authorization behavior remain unverified in a disposable test database.
-
-
-## Isolated PostgreSQL test harness added
-- Added `supabase/drafts/tests/admin_moderation_cases_test.sql` with a minimal Supabase-shaped fixture and assertions for anonymous execution denial, non-admin denial, report-required case creation, self-approval denial, independent approval, assigned-reviewer-only reads, read audit logging, closure revocation, expiry revocation, and direct table access denial.
-- Added `.github/workflows/moderation-sql-ci.yml` to run the test script against a disposable PostgreSQL 16 service in GitHub Actions.
-- This test harness does not connect to or mutate the production Supabase project. It validates the draft against a minimal fixture, not the complete live production schema.
-- The CI run must complete successfully before claiming SQL validation. If the workflow fails, fix the fixture/test or SQL and rerun; do not merge or deploy this draft.
-
-
-## Isolated test result (2026-12-28)
-- GitHub Actions run **#12** completed successfully on commit `4bb8b4a8cb1aa568160b70380436f33c180e6731`.
-- PostgreSQL 16 executed the draft SQL and the authorization assertions passed, including anonymous/non-admin denial, report-bound case creation, self-approval prevention, independent approval, assigned-admin restrictions, access-log count, closure revocation and expiry revocation.
-- This is a passing isolated fixture test, not yet a full local Supabase integration test against the complete production schema. The draft remains non-deployable until that broader validation and review are completed.
+- The conversation index now selects the requested conversation page first, then aggregates members and messages only for those conversations. This avoids grouping the full messages table on every paginated request.
+- These source-level changes have not yet been executed against PostgreSQL. Syntax, grants, authorization behavior and query plans remain to be verified on the latest revision in a disposable test database.
