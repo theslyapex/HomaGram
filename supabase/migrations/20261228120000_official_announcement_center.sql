@@ -42,6 +42,7 @@ create policy "Admins read official announcement deliveries"
   using ((select public.is_current_user_admin()));
 grant select, insert, update, delete on public.official_announcements to authenticated;
 grant select on public.official_announcement_deliveries to authenticated;
+alter table public.notifications add column if not exists priority text not null default 'normal' check (priority in ('normal','important','urgent'));
 alter table public.notifications drop constraint if exists notifications_type_check;
 alter table public.notifications add constraint notifications_type_check check (type = any (array[
   'follow','post_like','post_comment','comment_reply','post_repost','story_reaction',
@@ -89,9 +90,9 @@ begin
     from public.conversation_members cm
     where cm.conversation_id = v_channel_id and cm.left_at is null
   ), created_notifications as (
-    insert into public.notifications(recipient_id, actor_id, type, entity_id, entity_type, message)
+    insert into public.notifications(recipient_id, actor_id, type, entity_id, entity_type, message, priority)
     select r.user_id, null, 'official_announcement', v_announcement.id,
-      'official_announcement', v_announcement.body
+      'official_announcement', v_announcement.title || E'\\n' || v_announcement.body, v_announcement.priority
     from recipients r
     on conflict do nothing
     returning id, recipient_id
