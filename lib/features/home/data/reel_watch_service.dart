@@ -99,6 +99,20 @@ class ReelWatchService {
         : ReelWatchSession.fromMap(Map<String, dynamic>.from(row));
   }
 
+  static Future<ReelWatchSession?> loadActiveSession(String conversationId) async {
+    final row = await _client.from('reel_watch_sessions')
+        .select()
+        .eq('conversation_id', conversationId)
+        .eq('status', 'active')
+        .gt('expires_at', DateTime.now().toUtc().toIso8601String())
+        .order('created_at', ascending: false)
+        .limit(1)
+        .maybeSingle();
+    return row == null
+        ? null
+        : ReelWatchSession.fromMap(Map<String, dynamic>.from(row));
+  }
+
   static Future<List<ReelWatchSession>> loadPendingInvites() async {
     final rows = await _client.from('reel_watch_sessions')
         .select()
