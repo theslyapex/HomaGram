@@ -503,7 +503,7 @@ returns uuid
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   v_uid uuid := auth.uid();
   v_session public.reel_watch_sessions%rowtype;
@@ -556,7 +556,7 @@ begin
   );
   return v_comment_id;
 end;
-$;
+$$;
 
 create or replace function private.send_reel_watch_reaction(
   p_session_id uuid,
@@ -713,7 +713,7 @@ create or replace function public.create_reel_watch_comment(
   p_session_id uuid, p_post_id uuid, p_body text
 )
 returns uuid language sql security invoker set search_path = ''
-as $ select private.create_reel_watch_comment(p_session_id, p_post_id, p_body); $;
+as $$ select private.create_reel_watch_comment(p_session_id, p_post_id, p_body); $$;
 
 create or replace function public.send_reel_watch_reaction(
   p_session_id uuid, p_emoji text
