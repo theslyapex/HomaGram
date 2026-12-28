@@ -55,7 +55,7 @@ create table public.post_comments (
   created_at timestamptz not null default now()
 );
 grant select on public.conversations, public.conversation_members,
-  public.user_blocks, public.posts, public.post_likes to authenticated;
+  public.user_blocks, public.posts, public.post_likes, public.post_comments to authenticated;
 
 create publication supabase_realtime;
 
