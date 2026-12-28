@@ -120,6 +120,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   String _description(Map<String, dynamic> item) {
+    final channel = item['channel'] as Map<String, dynamic>?;
+    if (item['type'] == 'message_new' && channel != null) {
+      final title = (channel['title'] as String?)?.trim();
+      return '${title?.isNotEmpty == true ? title! : 'کانال'} پیام جدیدی فرستاد.';
+    }
     final actor = item['actor'] as Map<String, dynamic>?;
     final name = (actor?['display_name'] as String?)?.trim();
     final username = actor?['username'] as String?;
@@ -185,6 +190,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
     if (!mounted) return;
     final actor = item['actor'] as Map<String, dynamic>?;
+    final channel = item['channel'] as Map<String, dynamic>?;
     final actorId = actor?['id'] as String?;
     final type = item['type'] as String? ?? '';
     final entityId = item['entity_id'] as String?;
@@ -232,11 +238,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         ));
       }
     } else if (type == 'message_new' && entityId != null) {
+      final channelTitle = (channel?['title'] as String?)?.trim();
       final displayName = (actor?['display_name'] as String?)?.trim();
       final username = actor?['username'] as String?;
-      final title = displayName?.isNotEmpty == true
-          ? displayName!
-          : (username ?? _t.conversationFallback);
+      final title = channelTitle?.isNotEmpty == true
+          ? channelTitle!
+          : (displayName?.isNotEmpty == true
+              ? displayName!
+              : (username ?? _t.conversationFallback));
       Navigator.of(context).push(MaterialPageRoute(
         builder: (_) => ChatScreen(
           conversationId: entityId,
@@ -314,7 +323,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                               : priority == 'important' ? Colors.orange : const Color(0xFF3195F5))
                           : type == 'post_like' ? Colors.pinkAccent : HomaGramTheme.turquoise;
                       final actor = item['actor'] as Map<String, dynamic>?;
-                      final actorAvatar = actor?['avatar_url'] as String?;
+                      final channel = item['channel'] as Map<String, dynamic>?;
+                      final actorAvatar = (channel?['photo_url'] as String?) ??
+                          (actor?['avatar_url'] as String?);
                       return Material(
                         color: isOfficial
                             ? iconColor.withValues(alpha: read ? .07 : .13)
