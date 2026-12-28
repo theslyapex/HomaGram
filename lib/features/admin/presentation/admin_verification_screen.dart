@@ -109,20 +109,31 @@ class _AdminVerificationScreenState extends State<AdminVerificationScreen> {
         _items.isEmpty?Center(child:Text(_t.adminVerificationEmpty)):
         RefreshIndicator(onRefresh:_load,child:ListView.builder(padding:const EdgeInsets.all(12),itemCount:_items.length,itemBuilder:(ctx,i){
           final item=_items[i];final profile=item['profile'] as Map<String,dynamic>? ?? {};
+          final channel=item['channel'] as Map<String,dynamic>? ?? {};
+          final isChannel=item['subject_type']=='channel';
           final links=item['public_links'] as List? ?? const [];final evidence=item['evidence_urls'] as List? ?? const [];
           return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Row(children:[
               CircleAvatar(
                 radius:24,
-                backgroundImage: profile['avatar_url'] is String ? NetworkImage(profile['avatar_url'] as String) : null,
-                child: profile['avatar_url'] is String ? null : const Icon(Icons.person_outline_rounded),
+                backgroundImage: (isChannel ? channel['photo_url'] : profile['avatar_url']) is String
+                  ? NetworkImage((isChannel ? channel['photo_url'] : profile['avatar_url']) as String) : null,
+                child: (isChannel ? channel['photo_url'] : profile['avatar_url']) is String
+                  ? null : Icon(isChannel ? Icons.campaign_outlined : Icons.person_outline_rounded),
               ),
               const SizedBox(width:10),
               Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Text(item['legal_name']?.toString()??_t.adminVerificationNoName,style:const TextStyle(fontWeight:FontWeight.w900,fontSize:16)),
-                Text('@${profile['username']??_t.storyUserFallback} • ${item['applicant_type']=='individual'?_t.verificationIndividual:_t.verificationOrganization}'),
+                Row(children:[
+                  Expanded(child:Text(isChannel ? (channel['title']?.toString() ?? item['legal_name']?.toString() ?? 'کانال') : (item['legal_name']?.toString()??_t.adminVerificationNoName),style:const TextStyle(fontWeight:FontWeight.w900,fontSize:16))),
+                  if(isChannel) const Icon(Icons.verified_outlined,color:Color(0xFF1687F8),size:19),
+                ]),
+                Text(isChannel
+                  ? '@${channel['slug'] ?? '—'} • کانال'
+                  : '@${profile['username']??_t.storyUserFallback} • ${item['applicant_type']=='individual'?_t.verificationIndividual:_t.verificationOrganization}'),
               ])),
             ]),
+            if(isChannel && (channel['description']??'').toString().isNotEmpty) Text(channel['description'].toString()),
+            if(isChannel) Text('شناسه کانال: ${item['conversation_id'] ?? '—'}'),
             Text('${_t.verificationCategory}: ${_categoryLabel(item['category']?.toString())}'),
             if((item['phone']??'').toString().isNotEmpty)Text('${_t.verificationPhoneOptional}: ${item['phone']}'),
             if((item['organization_registration_number']??'').toString().isNotEmpty)Text('${_t.verificationRegistrationNumber}: ${item['organization_registration_number']}'),
