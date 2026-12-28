@@ -120,6 +120,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   String _description(Map<String, dynamic> item) {
+    if (item['type'] == 'official_announcement') {
+      final announcement = item['announcement'] as Map<String, dynamic>?;
+      final title = (announcement?['title'] as String?)?.trim();
+      return title?.isNotEmpty == true
+          ? title!
+          : _t.notificationGenericActivity;
+    }
     final channel = item['channel'] as Map<String, dynamic>?;
     if (item['type'] == 'message_new' && channel != null) {
       final title = (channel['title'] as String?)?.trim();
