@@ -70,7 +70,7 @@ class _AdminOfficialAnnouncementsScreenState extends State<AdminOfficialAnnounce
                   validator: (v) => (v == null || v.trim().length < 3) ? 'متن اطلاعیه را کامل کنید.' : null),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  value: priority,
+                  initialValue: priority,
                   decoration: const InputDecoration(labelText: 'سطح اهمیت', border: OutlineInputBorder()),
                   items: const [
                     DropdownMenuItem(value: 'normal', child: Text('عادی')),
@@ -258,6 +258,12 @@ class _AdminOfficialAnnouncementsScreenState extends State<AdminOfficialAnnounce
                               const SizedBox(width: 5),
                               Text('${campaign['recipient_count'] ?? 0} دریافت‌کننده', style: const TextStyle(fontSize: 12)),
                               const Spacer(),
+                              if (published)
+                                IconButton(
+                                  tooltip: 'مشاهده آمار',
+                                  onPressed: () => _showMetrics(campaign),
+                                  icon: const Icon(Icons.analytics_outlined),
+                                ),
                               if (!published && status != 'cancelled')
                                 TextButton.icon(onPressed: () => _publish(campaign),
                                   icon: const Icon(Icons.campaign_outlined), label: const Text('ارسال فوری')),
