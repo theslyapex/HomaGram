@@ -154,6 +154,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       case 'story_reaction': return Icons.auto_awesome_rounded;
       case 'story_mention': return Icons.alternate_email_rounded;
       case 'message_new': return Icons.mark_chat_unread_rounded;
+      case 'official_announcement': return Icons.campaign_rounded;
       case 'support_message':
       case 'support_reply': return Icons.support_agent_rounded;
       case 'moderation_notice': return Icons.gavel_rounded;
@@ -186,6 +187,20 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final actorId = actor?['id'] as String?;
     final type = item['type'] as String? ?? '';
     final entityId = item['entity_id'] as String?;
+    if (type == 'official_announcement') {
+      try {
+        final channel = await AuthService.client.from('channels')
+          .select('conversation_id').eq('slug', 'homagram').maybeSingle();
+        final conversationId = channel?['conversation_id'] as String?;
+        if (!mounted) return;
+        if (conversationId != null) {
+          Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (_) => ChatScreen(conversationId: conversationId, title: 'HomaGram'),
+          ));
+          return;
+        }
+      } catch (_) {}
+    }
     if (type == 'story_mention' && entityId != null) {
       try {
         final story = await StoryService.loadStoryById(entityId);
