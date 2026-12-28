@@ -1230,19 +1230,19 @@ class _ChatScreenState extends State<ChatScreen> {
           .eq('conversation_id', widget.conversationId)
           .order('created_at', ascending: false)
           .limit(120);
-      final items = <Map<String, dynamic>>[];
-      for (final row in rows) {
+      final items = await Future.wait(rows.map((row) async {
         final item = Map<String, dynamic>.from(row);
         final path = item['storage_path'] as String?;
-        if (path == null || path.isEmpty) continue;
-        try {
-          item['signed_url'] = await Supabase.instance.client.storage
-              .from('chat-media').createSignedUrl(path, 900);
-        } catch (error) {
-          debugPrint('Shared media URL unavailable: $error');
+        if (path != null && path.isNotEmpty) {
+          try {
+            item['signed_url'] = await Supabase.instance.client.storage
+                .from('chat-media').createSignedUrl(path, 900);
+          } catch (error) {
+            debugPrint('Shared media URL unavailable: $error');
+          }
         }
-        items.add(item);
-      }
+        return item;
+      }));
       if (!mounted) return;
       final isPersian = Localizations.localeOf(context).languageCode == 'fa';
       await showModalBottomSheet<void>(
