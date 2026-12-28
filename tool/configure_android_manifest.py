@@ -10,8 +10,14 @@ android_ns = "http://schemas.android.com/apk/res"
 ET.register_namespace("android", android_ns)
 android = f"{{{android_ns}}}"
 
+def local_name(element: ET.Element) -> str:
+    return element.tag.rsplit("}", 1)[-1]
+
+def direct_children(parent: ET.Element, tag_name: str):
+    return [item for item in list(parent) if local_name(item) == tag_name]
+
 def set_metadata(application: ET.Element, name: str, value: str) -> None:
-    item = next((entry for entry in application.findall("meta-data")
+    item = next((entry for entry in direct_children(application, "meta-data")
                  if entry.get(android + "name") == name), None)
     if item is None:
         item = ET.SubElement(application, "meta-data")
@@ -54,16 +60,41 @@ def main() -> int:
     )
     for permission_name in required_permissions:
         if not any(item.get(android + "name") == permission_name
-                   for item in root.findall("uses-permission")):
+                   for item in direct_children(root, "uses-permission")):
             permission = ET.Element("uses-permission")
             permission.set(android + "name", permission_name)
             if permission_name == "android.permission.WRITE_EXTERNAL_STORAGE":
                 permission.set(android + "maxSdkVersion", "29")
             root.insert(0, permission)
-    activity = next((item for item in root.iter("activity")
+    application = next((item for item in direct_children(root, "application")), None)
+    if application is None:
+        print("application element not found in AndroidManifest.xml", file=sys.stderr)
+        return 1
+    activities = direct_children(application, "activity")
+    activity = next((item for item in activities
                      if item.get(android + "name", "").endswith("MainActivity")), None)
     if activity is None:
-        print("MainActivity not found in AndroidManifest.xml", file=sys.stderr)
+        # Some Flutter templates change the activity class name. Fall back to
+        # the activity that owns the MAIN/LAUNCHER intent filter.
+        for candidate in activities:
+            actions = {
+                node.get(android + "name")
+                for intent in direct_children(candidate, "intent-filter")
+                for node in direct_children(intent, "action")
+            }
+            categories = {
+                node.get(android + "name")
+                for intent in direct_children(candidate, "intent-filter")
+                for node in direct_children(intent, "category")
+            }
+            if ("android.intent.action.MAIN" in actions and
+                    "android.intent.category.LAUNCHER" in categories):
+                activity = candidate
+                break
+    if activity is None and activities:
+        activity = activities[0]
+    if activity is None:
+        print("No Android activity found in AndroidManifest.xml", file=sys.stderr)
         return 1
     configured = any(
         data.get(android + "scheme") == "homagram"
@@ -76,10 +107,6 @@ def main() -> int:
         ET.SubElement(intent, "category").set(android + "name", "android.intent.category.DEFAULT")
         ET.SubElement(intent, "category").set(android + "name", "android.intent.category.BROWSABLE")
         ET.SubElement(intent, "data").set(android + "scheme", "homagram")
-    application = root.find("application")
-    if application is None:
-        print("application element not found in AndroidManifest.xml", file=sys.stderr)
-        return 1
     application.set(android + "label", "HomaGram")
     application.set(android + "icon", "@mipmap/ic_launcher")
     application.attrib.pop(android + "roundIcon", None)
@@ -91,7 +118,7 @@ def main() -> int:
     set_metadata(application, "com.google.firebase.messaging.default_notification_channel_id",
                  "homagram_general")
     cropper_name = "com.yalantis.ucrop.UCropActivity"
-    if not any(item.get(android + "name") == cropper_name for item in application.findall("activity")):
+    if not any(item.get(android + "name") == cropper_name for item in direct_children(application, "activity")):
         cropper = ET.SubElement(application, "activity")
         cropper.set(android + "name", cropper_name)
         cropper.set(android + "screenOrientation", "portrait")
