@@ -149,9 +149,9 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
 
   Future<void> _loadMoreUntilPost(String postId) async {
     while (mounted && _hasMore && !_reels.any((reel) => reel['id'] == postId)) {
-      final before = _reels.length;
+      final beforeCursor = _lastCreatedAt;
       await _loadMore();
-      if (_reels.length == before) break;
+      if (_lastCreatedAt == beforeCursor) break;
     }
   }
 
