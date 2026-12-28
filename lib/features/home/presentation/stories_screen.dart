@@ -740,7 +740,8 @@ class _StoryStickerLayer extends StatelessWidget {
             ],
           )),
           const SizedBox(width: 7),
-          const Icon(Icons.verified_rounded, color: Color(0xFF8DE9DA), size: 17),
+          if (sticker['is_verified'] == true)
+            const Icon(Icons.verified_rounded, color: Color(0xFF8DE9DA), size: 17),
         ]),
       );
     } else {
@@ -1134,10 +1135,12 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
     final caret = controller.selection.baseOffset;
     if (caret < 0) return;
     final start = _mentionStart.clamp(0, caret).toInt();
-    final nextText = controller.text.replaceRange(start, caret, '@$username ');
+    // A selected story mention is represented by one draggable profile card.
+    // Remove the temporary @query instead of also inserting a plain @username.
+    final nextText = controller.text.replaceRange(start, caret, '');
     controller.value = TextEditingValue(
       text: nextText,
-      selection: TextSelection.collapsed(offset: start + username.length + 2),
+      selection: TextSelection.collapsed(offset: start),
     );
     if (_stickers.length < 20 && !_stickers.any((item) => item['type'] == 'mention_card' && item['user_id'] == user['id'])) {
       _stickers.add({
