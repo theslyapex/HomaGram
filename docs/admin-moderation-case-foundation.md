@@ -31,3 +31,26 @@
 
 ## Status
 This is a draft SQL proposal only. It has not been applied to any database and is not yet a production migration.
+
+
+## Case queue API added in the draft
+- `admin_list_moderation_cases` returns case workflow metadata, creator/approver labels, expiry, and access-log count.
+- It does not return message text, attachment paths, or media URLs.
+- Status filtering is allowlisted and pagination is capped.
+
+## Required validation matrix (not yet executed)
+| Scenario | Expected result |
+|---|---|
+| Unauthenticated caller invokes any admin RPC | Denied |
+| Authenticated non-admin invokes any admin RPC | Denied |
+| Admin lists conversation index | Metadata only; bounded pagination |
+| Admin opens case without an existing report | Denied |
+| Case creator attempts to approve own case | Denied |
+| Different admin approves with a reason | Approved, expiry set to 24 hours |
+| Approved case expires | Message reader denies access |
+| Case is closed | Message reader denies access immediately |
+| Message reader is called | Access log row is written |
+| Direct authenticated SELECT on private case/log tables | Denied |
+| Non-allowlisted status/category/action supplied | Constraint or validation error |
+
+The repository currently has Flutter unit/widget tests but no established database integration-test harness. These SQL authorization scenarios must be run in an isolated Supabase local/test database before this draft is converted into a deployable migration. Flutter CI alone cannot validate SQL behavior.
