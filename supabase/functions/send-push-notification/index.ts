@@ -171,14 +171,29 @@ Deno.serve(async (req: Request) => {
           body: JSON.stringify({
             message: {
               token,
-              notification: { title, body },
+              notification: {
+                title,
+                body,
+                ...(imageUrl ? { image: imageUrl } : {}),
+              },
               data: {
                 notification_id: String(row.id),
                 type: String(row.type ?? ""),
                 entity_id: String(row.entity_id ?? ""),
                 entity_type: String(row.entity_type ?? ""),
+                image_url: imageUrl ?? "",
+                action_url: actionUrl ?? "",
+                priority,
               },
-              android: { priority: "high" },
+              android: {
+                priority: "high",
+                notification: {
+                  icon: "ic_stat_homagram",
+                  color: "#3195F5",
+                  channel_id: "homagram_general",
+                  ...(imageUrl ? { image: imageUrl } : {}),
+                },
+              },
             },
           }),
         },
