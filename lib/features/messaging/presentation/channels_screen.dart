@@ -547,6 +547,20 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
                             ),
             ),
           ),
+          if (!_loading && _error == null && _hasMore)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _loadingMore ? null : _loadMore,
+                  icon: _loadingMore
+                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.expand_more_rounded),
+                  label: Text(_loadingMore ? _t.loading : 'نمایش بیشتر'),
+                ),
+              ),
+            ),
         ],
       ),
     );
