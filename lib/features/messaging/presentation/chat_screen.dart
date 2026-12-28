@@ -138,7 +138,7 @@ class _ChatScreenState extends State<ChatScreen> {
   String get _myId => Supabase.instance.client.auth.currentUser!.id;
 
   String _messageSendError(Object error, String fallback) {
-    final match = RegExp(r'SLOW_MODE_ACTIVE:(\\d+)').firstMatch(error.toString());
+    final match = RegExp(r'SLOW_MODE_ACTIVE:(\d+)').firstMatch(error.toString());
     if (match != null) {
       final seconds = int.tryParse(match.group(1) ?? '');
       if (seconds != null) return _t.slowModeWaitMessage(seconds);
