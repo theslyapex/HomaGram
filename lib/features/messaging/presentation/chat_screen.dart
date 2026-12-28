@@ -953,8 +953,13 @@ class _ChatScreenState extends State<ChatScreen> {
     ];
     final parts = persianDate(local).split('/');
     final year = parts[0];
-    final month = int.tryParse(parts[1]) ?? 1;
-    final day = parts[2].replaceFirst(RegExp(r'^۰+(?=\d)'), '');
+    const digits = '۰۱۲۳۴۵۶۷۸۹';
+    final asciiMonth = parts[1].replaceAllMapped(
+      RegExp(r'[۰-۹]'),
+      (match) => '${digits.indexOf(match.group(0)!)}',
+    );
+    final month = int.parse(asciiMonth);
+    final day = parts[2].replaceFirst(RegExp(r'^۰'), '');
     final monthName = months[month - 1];
     return 'آخرین بازدید $day $monthName $year، ساعت $time';
   }
