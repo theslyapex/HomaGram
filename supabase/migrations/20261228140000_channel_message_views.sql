@@ -70,9 +70,13 @@ stable
 security definer
 set search_path = ''
 as $function$
+  with requested as (
+    select distinct unnest(coalesce(p_message_ids, '{}'::uuid[])) as id
+    where cardinality(coalesce(p_message_ids, '{}'::uuid[])) <= 200
+  )
   select m.id, count(v.user_id)::bigint
-  from unnest(coalesce(p_message_ids, '{}'::uuid[])) requested(id)
-  join public.messages m on m.id = requested.id
+  from requested r
+  join public.messages m on m.id = r.id
   join public.conversations c on c.id = m.conversation_id
   left join private.channel_message_views v on v.message_id = m.id
   where c.kind = 'channel'
