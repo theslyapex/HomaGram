@@ -2679,7 +2679,7 @@ class _ChatScreenState extends State<ChatScreen> {
       builder: (sheetContext) => SafeArea(child: SizedBox(
         height: MediaQuery.sizeOf(sheetContext).height * .6,
         child: targets.isEmpty
-          ? Center(child: Text(_t.noOtherConversationsToForward))
+          ? const Center(child: Text('گفتگوی دیگری برای فوروارد وجود ندارد.'))
           : ListView.builder(
               itemCount: targets.length,
               itemBuilder: (context, index) {
