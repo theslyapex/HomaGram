@@ -2570,7 +2570,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     );
                   },
                 ),
-              if ((isGroup || isChannel) && myRole == 'owner')
+              if ((isGroup || isChannel) && myRole == 'owner' && !_isSystemChannel)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
                   child: SizedBox(
