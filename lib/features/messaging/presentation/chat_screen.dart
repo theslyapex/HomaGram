@@ -623,7 +623,21 @@ class _ChatScreenState extends State<ChatScreen> {
                                   margin: const EdgeInsets.only(bottom: 9),
                                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                                   decoration: BoxDecoration(
-                                    color: mine ? Color.alphaBlend(_chatAccent.withValues(alpha: .20), colors.surfaceContainerHighest) : colors.surfaceContainerHighest,
+                                    color: mine
+                                        ? Color.alphaBlend(_chatAccent.withValues(alpha: .20), colors.surfaceContainerHighest)
+                                        : colors.surfaceContainerHighest,
+                                    border: Border.all(
+                                      color: mine
+                                          ? _chatAccent.withValues(alpha: .22)
+                                          : colors.outlineVariant.withValues(alpha: .35),
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(alpha: .035),
+                                        blurRadius: 10,
+                                        offset: const Offset(0, 3),
+                                      ),
+                                    ],
                                     borderRadius: BorderRadius.only(
                                       topLeft: const Radius.circular(18),
                                       topRight: const Radius.circular(18),
@@ -685,12 +699,21 @@ class _ChatScreenState extends State<ChatScreen> {
                                         Text(_t.edited, style: TextStyle(fontSize: 9)),
                                       const SizedBox(height: 3),
                                       Row(mainAxisSize: MainAxisSize.min, children: [
-                                        if (mine)
+                                        if (mine) ...[
                                           Icon(
                                             (message['read_count'] as int? ?? 0) > 0 ? Icons.done_all_rounded : Icons.done_rounded,
-                                            size: 13,
-                                            color: (message['read_count'] as int? ?? 0) > 0 ? colors.primary : colors.onSurfaceVariant,
+                                            size: 14,
+                                            color: (message['read_count'] as int? ?? 0) > 0 ? _chatAccent : colors.onSurfaceVariant,
                                           ),
+                                          if ((message['read_count'] as int? ?? 0) > 0 && _conversationKind != 'direct')
+                                            Padding(
+                                              padding: const EdgeInsets.only(left: 2),
+                                              child: Text(
+                                                '${message['read_count']}',
+                                                style: TextStyle(fontSize: 9, color: _chatAccent, fontWeight: FontWeight.w700),
+                                              ),
+                                            ),
+                                        ],
                                         const SizedBox(width: 4),
                                         Text(_time(message['created_at'] as String?),
                                           style: TextStyle(fontSize: 10, color: colors.onSurfaceVariant)),
@@ -2521,20 +2544,48 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget _reactionSummary(Map<String, dynamic> message) {
     final reactions = (message['reactions'] as List? ?? []).cast<Map<String, dynamic>>();
     final counts = <String, int>{};
+    final mine = <String>{};
     for (final reaction in reactions) {
       final emoji = reaction['emoji'] as String? ?? '';
+      if (emoji.isEmpty) continue;
       counts[emoji] = (counts[emoji] ?? 0) + 1;
+      if (reaction['user_id'] == _myId) mine.add(emoji);
     }
     return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Wrap(spacing: 4, children: counts.entries.map((entry) => ActionChip(
-        visualDensity: VisualDensity.compact,
-        label: Text('${entry.key} ${entry.value}', style: const TextStyle(fontSize: 11)),
-        onPressed: () async {
-          await MessagingService.toggleReaction(message['id'] as String, entry.key);
-          await _refresh();
-        },
-      )).toList()),
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(
+        spacing: 5,
+        runSpacing: 5,
+        children: counts.entries.map((entry) {
+          final selected = mine.contains(entry.key);
+          return Material(
+            color: selected
+                ? _chatAccent.withValues(alpha: .16)
+                : Theme.of(context).colorScheme.surface.withValues(alpha: .72),
+            borderRadius: BorderRadius.circular(18),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () async {
+                await MessagingService.toggleReaction(message['id'] as String, entry.key);
+                await _refresh();
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: selected ? _chatAccent.withValues(alpha: .65) : Theme.of(context).colorScheme.outlineVariant.withValues(alpha: .6),
+                  ),
+                ),
+                child: Text(
+                  '${entry.key}  ${entry.value}',
+                  style: TextStyle(fontSize: 12, fontWeight: selected ? FontWeight.w800 : FontWeight.w500),
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
     );
   }
 
