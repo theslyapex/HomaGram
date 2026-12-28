@@ -13,6 +13,7 @@ class ConversationPreview {
     this.peerUserId,
     this.photoUrl,
     this.isVerifiedChannel = false,
+    this.unreadCount = 0,
   });
 
   final String id;
@@ -23,6 +24,7 @@ class ConversationPreview {
   final String? peerUserId;
   final String? photoUrl;
   final bool isVerifiedChannel;
+  final int unreadCount;
 }
 
 class MessagingService {
@@ -66,7 +68,7 @@ class MessagingService {
           .isFilter('left_at', null),
       _client
           .from('messages')
-          .select('conversation_id,body,message_type,deleted_at,created_at')
+          .select('id,conversation_id,sender_id,body,message_type,deleted_at,created_at')
           .inFilter('conversation_id', ids)
           .order('created_at', ascending: false)
           .limit(1000),
@@ -77,6 +79,30 @@ class MessagingService {
     final channelIds = conversations.where((row) => row['kind'] == 'channel').map((row) => row['id'] as String).toList();
     final channelRows = channelIds.isEmpty ? <dynamic>[] : await _client.from('channels').select('conversation_id,is_verified').inFilter('conversation_id', channelIds);
     final recentMessages = results[2] as List;
+    final messageIds = recentMessages
+        .where((row) => row['sender_id'] != _userId && row['deleted_at'] == null)
+        .map((row) => row['id'] as String)
+        .toList(growable: false);
+    final readRows = messageIds.isEmpty
+        ? <dynamic>[]
+        : await _client.from('message_receipts')
+            .select('message_id')
+            .eq('user_id', _userId)
+            .not('read_at', 'is', null)
+            .inFilter('message_id', messageIds);
+    final readMessageIds = readRows
+        .map((row) => row['message_id'] as String)
+        .toSet();
+    final unreadByConversation = <String, int>{};
+    for (final message in recentMessages) {
+      final messageId = message['id'] as String;
+      if (message['sender_id'] == _userId ||
+          message['deleted_at'] != null ||
+          readMessageIds.contains(messageId)) continue;
+      final conversationId = message['conversation_id'] as String;
+      unreadByConversation.update(conversationId, (count) => count + 1,
+          ifAbsent: () => 1);
+    }
 
     final otherUserIds = allMembers
         .where((row) => row['user_id'] != _userId)
@@ -204,6 +230,7 @@ class MessagingService {
         peerUserId: kind == 'direct' ? otherMemberByConversation[id] : null,
         photoUrl: photoUrl,
         isVerifiedChannel: kind == 'channel' && channelRows.any((row) => row['conversation_id'] == id && row['is_verified'] == true),
+        unreadCount: unreadByConversation[id] ?? 0,
       ));
     }
 
@@ -920,6 +947,12 @@ class MessagingService {
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'conversations',
+          callback: (_) => onChange(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'message_receipts',
           callback: (_) => onChange(),
         )
         .subscribe();

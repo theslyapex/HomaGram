@@ -15,6 +15,7 @@ import 'create_post_screen.dart';
 import 'stories_screen.dart';
 import 'explore_screen.dart';
 import 'public_profile_screen.dart';
+import '../../messaging/data/messaging_service.dart';
 import '../../messaging/presentation/messaging_screen.dart';
 import '../../notifications/presentation/notifications_screen.dart';
 import '../../notifications/data/notification_service.dart';
@@ -32,6 +33,8 @@ class _HomeScreenState extends State<HomeScreen> {
   int _tab = 0;
   bool _exitDialogOpen = false;
   int _unreadNotifications = 0;
+  int _unreadMessages = 0;
+  RealtimeChannel? _messageChannel;
   bool _isAdmin = false;
   RealtimeChannel? _notificationChannel;
 
@@ -39,6 +42,8 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _refreshUnread();
+    _refreshUnreadMessages();
+    _messageChannel = MessagingService.watchInbox(_refreshUnreadMessages);
     _loadAdminAccess();
     final userId = AuthService.client.auth.currentUser?.id;
     if (userId != null) {
@@ -77,8 +82,24 @@ class _HomeScreenState extends State<HomeScreen> {
     } catch (_) {}
   }
 
+  Future<void> _refreshUnreadMessages() async {
+    try {
+      final conversations = await MessagingService.loadInbox();
+      final count = conversations.fold<int>(
+        0, (total, item) => total + item.unreadCount,
+      );
+      if (mounted && count != _unreadMessages) {
+        setState(() => _unreadMessages = count);
+      }
+    } catch (error) {
+      debugPrint('Unread message badge refresh failed: $error');
+    }
+  }
+
   @override
   void dispose() {
+    final messageChannel = _messageChannel;
+    if (messageChannel != null) AuthService.client.removeChannel(messageChannel);
     final channel = _notificationChannel;
     if (channel != null) AuthService.client.removeChannel(channel);
     super.dispose();
@@ -117,10 +138,42 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    selected ? selectedIcon : icon,
-                    size: 23,
-                    color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Icon(
+                        selected ? selectedIcon : icon,
+                        size: 23,
+                        color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                      ),
+                      if (index == 2 && _unreadMessages > 0)
+                        Positioned(
+                          right: -11,
+                          top: -9,
+                          child: Container(
+                            width: 19,
+                            height: 19,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE53935),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Theme.of(context).colorScheme.surface,
+                                width: 1.5,
+                              ),
+                            ),
+                            child: const Text(
+                              '!',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                                height: 1,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 3),
                   Text(
