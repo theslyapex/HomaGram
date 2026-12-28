@@ -352,6 +352,19 @@ class AdminService {
     return result.toString();
   }
 
+  static Future<String> openModerationCase({
+    required String reportId,
+    required String category,
+    required String reason,
+  }) async {
+    final result = await _client.rpc('admin_open_moderation_case', params: {
+      'p_report_id': reportId,
+      'p_category': category,
+      'p_reason': reason.trim(),
+    });
+    return result.toString();
+  }
+
   static Future<void> reviewMessageReport(String id, String status) async {
     await _client.rpc('admin_review_message_report', params: {
       'p_report_id': id, 'p_status': status, 'p_review_note': null,
