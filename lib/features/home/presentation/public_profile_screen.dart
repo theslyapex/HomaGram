@@ -43,6 +43,8 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
   int _section = 0;
   int _visitorCount = 0;
   bool _visitorsEnabled = true;
+  Timer? _profileRefreshTimer;
+  bool _refreshInProgress = false;
   List<Map<String, dynamic>> _visitors = [];
   List<Map<String, dynamic>> _suggestedUsers = [];
 
@@ -53,10 +55,35 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
   void initState() {
     super.initState();
     _load();
+    // Keep the signed-in user's own profile fresh without requiring a manual
+    // pull-to-refresh. Public profiles are not polled to avoid extra traffic.
+    if (_isMe) {
+      _profileRefreshTimer = Timer.periodic(
+        const Duration(seconds: 20),
+        (_) {
+          if (mounted && !_loading && !_refreshInProgress) {
+            _load(silent: true);
+          }
+        },
+      );
+    }
   }
 
-  Future<void> _load() async {
-    if (mounted) setState(() { _loading = true; _error = null; });
+  @override
+  void dispose() {
+    _profileRefreshTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    if (_refreshInProgress) return;
+    _refreshInProgress = true;
+    if (mounted) {
+      setState(() {
+        if (!silent) _loading = true;
+        _error = null;
+      });
+    }
     try {
       final client = AuthService.client;
 
@@ -273,6 +300,8 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
         _loading = false;
         _error = _t.publicProfileLoadFailed;
       });
+    } finally {
+      _refreshInProgress = false;
     }
   }
 
