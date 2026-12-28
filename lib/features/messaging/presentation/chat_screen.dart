@@ -990,6 +990,119 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
 
+  Future<void> _showChannelStatistics(
+    String conversationId, int fallbackMemberCount,
+  ) async {
+    final isFa = Localizations.localeOf(context).languageCode == 'fa';
+    var loading = true;
+    String? error;
+    var memberCount = fallbackMemberCount;
+    var messageCount = 0;
+    DateTime? createdAt;
+    DateTime? lastMessageAt;
+    try {
+      final client = Supabase.instance.client;
+      final conversation = await client.from('conversations')
+          .select('created_at').eq('id', conversationId).single();
+      createdAt = DateTime.tryParse(conversation['created_at'] as String? ?? '')?.toLocal();
+      final members = await client.from('conversation_members')
+          .select('user_id').eq('conversation_id', conversationId)
+          .isFilter('left_at', null).count(CountOption.exact);
+      memberCount = members.count;
+      final messages = await client.from('messages')
+          .select('id').eq('conversation_id', conversationId)
+          .isFilter('deleted_at', null).count(CountOption.exact);
+      messageCount = messages.count;
+      final latest = await client.from('messages')
+          .select('created_at').eq('conversation_id', conversationId)
+          .isFilter('deleted_at', null).order('created_at', ascending: false)
+          .limit(1).maybeSingle();
+      lastMessageAt = DateTime.tryParse(latest?['created_at'] as String? ?? '')?.toLocal();
+      loading = false;
+    } catch (exception) {
+      debugPrint('Channel statistics load failed: $exception');
+      loading = false;
+      error = isFa ? 'بارگذاری آمار کانال ممکن نشد.' : 'Could not load channel statistics.';
+    }
+    if (!mounted) return;
+    String dateLabel(DateTime? value) {
+      if (value == null) return '—';
+      return isFa
+          ? '${persianDate(value)}، ${persianTime(value)}'
+          : '${value.year}/${value.month.toString().padLeft(2, '0')}/${value.day.toString().padLeft(2, '0')} ${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
+    }
+    await showModalBottomSheet<void>(
+      context: context, useSafeArea: true, showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) => Padding(
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
+        child: loading
+            ? const SizedBox(height: 220, child: Center(child: CircularProgressIndicator()))
+            : error != null
+                ? SizedBox(height: 180, child: Center(child: Text(error)))
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(isFa ? 'آمار کانال' : 'Channel statistics',
+                        style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+                      const SizedBox(height: 6),
+                      Text(isFa ? 'نمای کلی عملکرد و فعالیت کانال' : 'Overview of channel activity and performance',
+                        style: Theme.of(sheetContext).textTheme.bodySmall),
+                      const SizedBox(height: 18),
+                      Row(children: [
+                        Expanded(child: _channelStatTile(context: sheetContext,
+                          icon: Icons.people_alt_outlined,
+                          label: isFa ? 'اعضای فعلی' : 'Members', value: '$memberCount')),
+                        const SizedBox(width: 10),
+                        Expanded(child: _channelStatTile(context: sheetContext,
+                          icon: Icons.forum_outlined,
+                          label: isFa ? 'پیام‌های منتشرشده' : 'Published messages', value: '$messageCount')),
+                      ]),
+                      const SizedBox(height: 10),
+                      _channelStatTile(context: sheetContext,
+                        icon: Icons.calendar_month_outlined,
+                        label: isFa ? 'تاریخ ایجاد کانال' : 'Channel created', value: dateLabel(createdAt)),
+                      const SizedBox(height: 10),
+                      _channelStatTile(context: sheetContext,
+                        icon: Icons.update_rounded,
+                        label: isFa ? 'آخرین فعالیت' : 'Latest activity', value: dateLabel(lastMessageAt)),
+                    ],
+                  ),
+      ),
+    );
+  }
+
+  Widget _channelStatTile({
+    required BuildContext context,
+    required IconData icon,
+    required String label,
+    required String value,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHighest.withValues(alpha: .55),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colors.outlineVariant.withValues(alpha: .55)),
+      ),
+      child: Row(children: [
+        Icon(icon, color: colors.primary),
+        const SizedBox(width: 11),
+        Expanded(child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant)),
+            const SizedBox(height: 4),
+            Text(value, style: const TextStyle(fontWeight: FontWeight.w900),
+              maxLines: 2, overflow: TextOverflow.ellipsis),
+          ],
+        )),
+      ]),
+    );
+  }
+
   Future<void> _showChannelAuditLogs(String conversationId) async {
     var loading = true;
     String? error;
@@ -2060,6 +2173,14 @@ class _ChatScreenState extends State<ChatScreen> {
                           );
                         }
                       },
+                    ),
+                  if (isChannel && canManage)
+                    IconButton(
+                      tooltip: isPersianUi ? 'آمار کانال' : 'Channel statistics',
+                      icon: const Icon(Icons.analytics_outlined),
+                      onPressed: () => _showChannelStatistics(
+                        widget.conversationId, memberCount,
+                      ),
                     ),
                   if (isChannel && canManage)
                     IconButton(
