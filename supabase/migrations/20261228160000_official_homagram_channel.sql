@@ -213,7 +213,9 @@ end;
 $function$;
 
 revoke all on function private.search_public_communities_impl(text, text, integer, integer)
-  from public, anon, authenticated;
+  from public, anon;
+grant execute on function private.search_public_communities_impl(text, text, integer, integer)
+  to authenticated;
 
 create function public.search_public_communities(
   p_query text default '',
