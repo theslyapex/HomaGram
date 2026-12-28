@@ -773,7 +773,39 @@ class StoryService {
         }
       }
     }
-    await _client.from('stories').delete().eq('id', story['id'] as String);
+    final storyId = story['id'] as String;
+    List<String> highlightIds = [];
+    try {
+      final memberships = await _client.from('story_highlight_items')
+          .select('highlight_id').eq('story_id', storyId);
+      highlightIds = memberships
+          .map<String>((row) => row['highlight_id'] as String).toSet().toList();
+    } catch (_) {
+      // Story deletion remains available even if highlight metadata cannot load.
+    }
+
+    await _client.from('stories').delete().eq('id', storyId);
+
+    // Keep every highlight collection valid after its story is removed.
+    for (final highlightId in highlightIds) {
+      try {
+        final remaining = await _client.from('story_highlight_items')
+            .select('story_id,position')
+            .eq('highlight_id', highlightId)
+            .order('position');
+        if (remaining.isEmpty) {
+          await _client.from('story_highlights').delete()
+              .eq('id', highlightId).eq('owner_id', _uid);
+        } else {
+          await _client.from('story_highlights').update({
+            'cover_story_id': remaining.first['story_id'],
+          }).eq('id', highlightId).eq('owner_id', _uid);
+        }
+      } catch (error) {
+        debugPrint('Story highlight cleanup failed: $error');
+      }
+    }
+
     final mediaPath = story['media_path'] as String?;
     if (mediaPath != null && mediaPath.isNotEmpty) {
       try { await _client.storage.from('story-media').remove([mediaPath]); } catch (_) {}
