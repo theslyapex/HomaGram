@@ -1,0 +1,520 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:video_player/video_player.dart';
+
+import '../../messaging/data/messaging_service.dart';
+import '../data/reel_watch_service.dart';
+
+class ReelWatchPartyScreen extends StatefulWidget {
+  const ReelWatchPartyScreen({
+    required this.sessionId,
+    required this.conversationId,
+    super.key,
+  });
+
+  final String sessionId;
+  final String conversationId;
+
+  @override
+  State<ReelWatchPartyScreen> createState() => _ReelWatchPartyScreenState();
+}
+
+class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
+    with WidgetsBindingObserver {
+  final _client = Supabase.instance.client;
+  final _pageController = PageController();
+  List<Map<String, dynamic>> _reels = [];
+  ReelWatchSession? _session;
+  RealtimeChannel? _channel;
+  VideoPlayerController? _video;
+  int _index = 0;
+  bool _loading = true;
+  bool _busy = false;
+  bool _applyingRemote = false;
+  bool _liked = false;
+  bool _sessionEnded = false;
+  String? _error;
+  int _lastSequence = -1;
+  Timer? _positionTimer;
+
+  String get _uid => _client.auth.currentUser!.id;
+  Map<String, dynamic>? get _current =>
+      _reels.isEmpty || _index >= _reels.length ? null : _reels[_index];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final session = await ReelWatchService.loadSession(widget.sessionId);
+      if (session == null || session.status != 'active') {
+        throw StateError('این نشست دیگر فعال نیست.');
+      }
+      final rows = await _client.from('posts')
+          .select('id,author_id,author_username,author_display_name,caption,media_path,media_type,cover_path,created_at,is_public,is_reel')
+          .eq('is_reel', true)
+          .eq('is_public', true)
+          .order('created_at', ascending: false)
+          .limit(60);
+      final reels = <Map<String, dynamic>>[];
+      for (final row in rows) {
+        final item = Map<String, dynamic>.from(row);
+        final path = item['media_path'] as String?;
+        if (path == null || path.isEmpty) continue;
+        try {
+          item['media_url'] = await _client.storage.from('post-media')
+              .createSignedUrl(path, 3600);
+          reels.add(item);
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      if (reels.isEmpty) throw StateError('فعلاً ریلز قابل پخشی پیدا نشد.');
+      var startIndex = session.currentPostId == null
+          ? 0
+          : reels.indexWhere((r) => r['id'] == session.currentPostId);
+      if (startIndex < 0) startIndex = 0;
+      setState(() {
+        _session = session;
+        _reels = reels;
+        _index = startIndex;
+        _lastSequence = session.eventSequence;
+        _loading = false;
+      });
+      await _initializeVideo();
+      _channel = ReelWatchService.watchSession(
+        sessionId: widget.sessionId,
+        onSnapshot: _applySnapshot,
+        onEvent: _applyEvent,
+      );
+      if (session.currentPostId == null) {
+        await _sendState('next', postId: reels.first['id'] as String);
+      } else {
+        await _syncPlayback(session);
+      }
+    } catch (error) {
+      if (mounted) setState(() {
+        _error = error.toString().replaceFirst('Bad state: ', '');
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _initializeVideo() async {
+    final reel = _current;
+    if (reel == null) return;
+    final old = _video;
+    _video = null;
+    if (old != null) await old.dispose();
+    final url = reel['media_url'] as String?;
+    if (url == null) return;
+    final controller = VideoPlayerController.networkUrl(Uri.parse(url));
+    _video = controller;
+    try {
+      await controller.initialize().timeout(const Duration(seconds: 25));
+      await controller.setLooping(true);
+      if (mounted && identical(_video, controller)) setState(() {});
+      final session = _session;
+      if (session != null) await _syncPlayback(session);
+    } catch (_) {
+      await controller.dispose();
+      if (identical(_video, controller)) _video = null;
+      if (mounted) setState(() => _error = 'پخش این ریلز ممکن نشد.');
+    }
+  }
+
+  Future<void> _applySnapshot(Map<String, dynamic> row) async {
+    if (!mounted) return;
+    final session = ReelWatchSession.fromMap(row);
+    if (session.eventSequence <= _lastSequence && session.status == 'active') return;
+    _lastSequence = session.eventSequence;
+    if (session.status != 'active') {
+      setState(() {
+        _session = session;
+        _sessionEnded = true;
+      });
+      await _video?.pause();
+      return;
+    }
+    final targetIndex = session.currentPostId == null
+        ? _index
+        : _reels.indexWhere((r) => r['id'] == session.currentPostId);
+    final changedReel = targetIndex >= 0 && targetIndex != _index;
+    setState(() => _session = session);
+    if (changedReel) {
+      _applyingRemote = true;
+      setState(() => _index = targetIndex);
+      if (_pageController.hasClients) {
+        await _pageController.animateToPage(
+          targetIndex,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        );
+      }
+      await _initializeVideo();
+      _applyingRemote = false;
+    }
+    await _syncPlayback(session);
+  }
+
+  void _applyEvent(Map<String, dynamic> event) {
+    final sequence = (event['event_sequence'] as num?)?.toInt() ?? 0;
+    if (sequence <= _lastSequence) return;
+    // The session row is authoritative; event rows are used to detect gaps.
+    if (sequence > _lastSequence + 1) {
+      unawaited(_reloadSnapshot());
+    }
+  }
+
+  Future<void> _reloadSnapshot() async {
+    final fresh = await ReelWatchService.loadSession(widget.sessionId);
+    if (fresh != null && mounted) await _applySnapshot({
+      'id': fresh.id,
+      'conversation_id': fresh.conversationId,
+      'invited_by': fresh.invitedBy,
+      'invited_user_id': fresh.invitedUserId,
+      'status': fresh.status,
+      'event_sequence': fresh.eventSequence,
+      'playback_position_ms': fresh.playbackPositionMs,
+      'is_playing': fresh.isPlaying,
+      'current_post_id': fresh.currentPostId,
+      'created_at': fresh.createdAt.toUtc().toIso8601String(),
+      'started_at': fresh.startedAt?.toUtc().toIso8601String(),
+      'ended_at': fresh.endedAt?.toUtc().toIso8601String(),
+      'expires_at': fresh.expiresAt?.toUtc().toIso8601String(),
+    });
+  }
+
+  Future<void> _syncPlayback(ReelWatchSession session) async {
+    final controller = _video;
+    if (controller == null || !controller.value.isInitialized) return;
+    final target = Duration(milliseconds: session.playbackPositionMs);
+    final drift = (controller.value.position - target).inMilliseconds.abs();
+    if (drift > 1200) await controller.seekTo(target);
+    if (session.isPlaying && !controller.value.isPlaying) {
+      await controller.play();
+    } else if (!session.isPlaying && controller.value.isPlaying) {
+      await controller.pause();
+    }
+  }
+
+  Future<void> _sendState(String action, {String? postId, int positionMs = 0}) async {
+    if (_busy || _sessionEnded) return;
+    setState(() => _busy = true);
+    try {
+      final sequence = await ReelWatchService.setPlaybackState(
+        sessionId: widget.sessionId,
+        action: action,
+        postId: postId,
+        positionMs: positionMs,
+      );
+      if (sequence < 0) {
+        await _reloadSnapshot();
+      } else {
+        _lastSequence = sequence > _lastSequence ? sequence : _lastSequence;
+      }
+    } catch (error) {
+      if (mounted) _snack('همگام‌سازی انجام نشد: $error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _onPageChanged(int index) async {
+    if (_applyingRemote || index == _index || index < 0 || index >= _reels.length) return;
+    setState(() => _index = index);
+    await _initializeVideo();
+    await _sendState(
+      index > _index ? 'next' : 'previous',
+      postId: _reels[index]['id'] as String,
+    );
+  }
+
+  Future<void> _navigate(int direction) async {
+    final next = (_index + direction).clamp(0, _reels.length - 1);
+    if (next == _index) return;
+    await _sendState(
+      direction > 0 ? 'next' : 'previous',
+      postId: _reels[next]['id'] as String,
+    );
+  }
+
+  Future<void> _togglePlayback() async {
+    final controller = _video;
+    if (controller == null || !controller.value.isInitialized) return;
+    final playing = controller.value.isPlaying;
+    await _sendState(playing ? 'pause' : 'play',
+      positionMs: controller.value.position.inMilliseconds);
+  }
+
+  Future<void> _likeTogether() async {
+    final reel = _current;
+    if (reel == null || _liked) return;
+    try {
+      final created = await ReelWatchService.createSharedLike(
+        sessionId: widget.sessionId,
+        postId: reel['id'] as String,
+      );
+      if (mounted) setState(() => _liked = true);
+      if (created && mounted) _snack('این ریلز برای هر دوی شما لایک شد.');
+    } catch (error) {
+      if (mounted) _snack('ثبت لایک مشترک ناموفق بود: $error');
+    }
+  }
+
+  Future<void> _openChat() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      builder: (_) => _WatchChatSheet(conversationId: widget.conversationId),
+    );
+  }
+
+  void _snack(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      unawaited(_video?.pause());
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _positionTimer?.cancel();
+    if (_channel != null) unawaited(ReelWatchService.removeChannel(_channel!));
+    _video?.dispose();
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    if (_loading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (_error != null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('تماشای دونفره')),
+        body: Center(child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(_error!, textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: _load, child: const Text('تلاش دوباره')),
+          ]),
+        )),
+      );
+    }
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(children: [
+        PageView.builder(
+          controller: _pageController,
+          scrollDirection: Axis.vertical,
+          itemCount: _reels.length,
+          onPageChanged: _onPageChanged,
+          itemBuilder: (context, index) {
+            final reel = _reels[index];
+            final active = index == _index;
+            return Stack(fit: StackFit.expand, children: [
+              if (active && _video?.value.isInitialized == true)
+                FittedBox(
+                  fit: BoxFit.contain,
+                  child: SizedBox(
+                    width: _video!.value.size.width,
+                    height: _video!.value.size.height,
+                    child: VideoPlayer(_video!),
+                  ),
+                )
+              else
+                const Center(child: CircularProgressIndicator(color: Colors.white)),
+              Positioned(
+                left: 18, right: 76, bottom: 42,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('@${reel['author_username'] ?? ''}',
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 8),
+                  Text(reel['caption'] as String? ?? '',
+                    maxLines: 3, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, height: 1.5)),
+                ]),
+              ),
+            ]);
+          },
+        ),
+        SafeArea(
+          child: Column(children: [
+            Row(children: [
+              IconButton(onPressed: () => Navigator.pop(context),
+                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
+              const Expanded(child: Text('تماشای دونفره',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900))),
+              IconButton(onPressed: _openChat,
+                tooltip: 'گفت‌وگو', icon: const Icon(Icons.chat_bubble_outline, color: Colors.white)),
+              IconButton(onPressed: () async {
+                await ReelWatchService.leaveSession(widget.sessionId);
+                if (mounted) Navigator.pop(context);
+              }, tooltip: 'پایان تماشا',
+                icon: const Icon(Icons.close_rounded, color: Colors.white)),
+            ]),
+            const Spacer(),
+            if (_sessionEnded)
+              const Text('این نشست به پایان رسیده است.',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+            Padding(
+              padding: const EdgeInsets.only(right: 12, bottom: 90),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(onPressed: _likeTogether,
+                    icon: Icon(_liked ? Icons.favorite : Icons.favorite_border,
+                      color: _liked ? Colors.redAccent : Colors.white, size: 32)),
+                  const Text('لایک مشترک', style: TextStyle(color: Colors.white, fontSize: 10)),
+                  const SizedBox(height: 18),
+                  IconButton(onPressed: _togglePlayback,
+                    icon: Icon(_video?.value.isPlaying == true
+                      ? Icons.pause_circle_outline : Icons.play_circle_outline,
+                      color: Colors.white, size: 34)),
+                  const SizedBox(height: 10),
+                  IconButton(onPressed: () => _navigate(1),
+                    icon: const Icon(Icons.keyboard_arrow_down_rounded,
+                      color: Colors.white, size: 34)),
+                ]),
+              ),
+            ),
+          ]),
+        ),
+        if (_busy)
+          const Positioned(top: 58, right: 16,
+            child: SizedBox(width: 18, height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))),
+        Positioned(
+          left: 14, bottom: 14,
+          child: DecoratedBox(
+            decoration: BoxDecoration(color: colors.surface.withValues(alpha: .8),
+              borderRadius: BorderRadius.circular(20)),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              child: Text('کنترل پخش برای هر دو نفر فعال است',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+            ),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+class _WatchChatSheet extends StatefulWidget {
+  const _WatchChatSheet({required this.conversationId});
+  final String conversationId;
+
+  @override
+  State<_WatchChatSheet> createState() => _WatchChatSheetState();
+}
+
+class _WatchChatSheetState extends State<_WatchChatSheet> {
+  final _controller = TextEditingController();
+  bool _sending = false;
+  int _refreshKey = 0;
+
+  Future<List<Map<String, dynamic>>> _load() async {
+    final rows = await Supabase.instance.client.from('messages')
+        .select('id,sender_id,body,created_at,deleted_at')
+        .eq('conversation_id', widget.conversationId)
+        .isFilter('deleted_at', null)
+        .order('created_at', ascending: false)
+        .limit(40);
+    return rows.map((r) => Map<String, dynamic>.from(r)).toList().reversed.toList();
+  }
+
+  Future<void> _send() async {
+    final body = _controller.text.trim();
+    if (body.isEmpty || _sending) return;
+    setState(() => _sending = true);
+    try {
+      await MessagingService.sendTextMessage(widget.conversationId, body);
+      _controller.clear();
+      if (mounted) setState(() => _refreshKey++);
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('ارسال پیام ناموفق بود: $error')));
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: MediaQuery.of(context).size.height * .72,
+    child: Column(children: [
+      const Padding(
+        padding: EdgeInsets.all(16),
+        child: Text('گفت‌وگوی هم‌زمان', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
+      ),
+      Expanded(child: FutureBuilder<List<Map<String, dynamic>>>(
+        key: ValueKey(_refreshKey),
+        future: _load(),
+        builder: (context, snapshot) {
+          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+          final messages = snapshot.data!;
+          if (messages.isEmpty) return const Center(child: Text('هنوز پیامی وجود ندارد.'));
+          final uid = Supabase.instance.client.auth.currentUser?.id;
+          return ListView.builder(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            itemCount: messages.length,
+            itemBuilder: (context, index) {
+              final message = messages[index];
+              final mine = message['sender_id'] == uid;
+              return Align(
+                alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+                child: Container(
+                  margin: const EdgeInsets.symmetric(vertical: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  constraints: const BoxConstraints(maxWidth: 280),
+                  decoration: BoxDecoration(
+                    color: mine ? Theme.of(context).colorScheme.primaryContainer
+                      : Theme.of(context).colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(16)),
+                  child: Text(message['body'] as String? ?? ''),
+                ),
+              );
+            },
+          );
+        },
+      )),
+      SafeArea(top: false, child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+        child: Row(children: [
+          Expanded(child: TextField(
+            controller: _controller,
+            minLines: 1, maxLines: 3,
+            decoration: const InputDecoration(hintText: 'پیام بنویسید…', border: OutlineInputBorder()),
+            onSubmitted: (_) => _send(),
+          )),
+          const SizedBox(width: 8),
+          IconButton.filled(onPressed: _sending ? null : _send,
+            icon: const Icon(Icons.send_rounded)),
+        ]),
+      )),
+    ]),
+  );
+}
