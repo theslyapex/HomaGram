@@ -454,11 +454,23 @@ class _ProfileHomeScreenState extends State<ProfileHomeScreen> {
       if (birthday == null) {
         await AuthService.client.from('profile_birthdays').delete().eq('user_id', id);
       } else {
-        await AuthService.client.from('profile_birthdays').upsert({
-          'user_id': id,
-          'birth_date': birthday.toIso8601String().substring(0, 10),
-          'is_public': _showBirthDate,
-        }, onConflict: 'user_id');
+        final birthdayRow = await AuthService.client
+            .from('profile_birthdays')
+            .update({
+              'birth_date': birthday.toIso8601String().substring(0, 10),
+              'is_public': _showBirthDate,
+            })
+            .eq('user_id', id)
+            .select('user_id')
+            .maybeSingle();
+
+        if (birthdayRow == null) {
+          await AuthService.client.from('profile_birthdays').insert({
+            'user_id': id,
+            'birth_date': birthday.toIso8601String().substring(0, 10),
+            'is_public': _showBirthDate,
+          });
+        }
       }
       if (!mounted) return;
       setState(() => _onboarding = false);
