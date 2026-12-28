@@ -703,7 +703,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               final mine = message['sender_id'] == _myId;
                               final deleted = message['deleted_at'] != null;
                               return VisibilityDetector(
-                                key: ValueKey('channel-message-view-${message['id']}'),
+                                key: ValueKey('channel-message-view-$_conversationKind-${message['id']}'),
                                 onVisibilityChanged: (info) => _handleChannelMessageVisibility(
                                   message['id'] as String, info.visibleFraction,
                                 ),
