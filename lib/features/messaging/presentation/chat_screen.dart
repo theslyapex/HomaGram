@@ -12,6 +12,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 import 'voice_message_widgets.dart';
+import '../../../core/widgets/linkified_text.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/messaging_service.dart';
@@ -826,7 +827,7 @@ class _ChatScreenState extends State<ChatScreen> {
         );
       }
     }
-    return Text(body, style: TextStyle(color: colors.onSurface, height: 1.6));
+    return LinkifiedText(text: body, style: TextStyle(color: colors.onSurface, height: 1.6));
   }
 
   @override

@@ -14,7 +14,7 @@ import '../../auth/data/auth_service.dart';
 import 'create_post_screen.dart';
 import 'feed_screen.dart';
 import 'explore_screen.dart';
-import 'hashtag_text.dart';
+import '../../../core/widgets/linkified_text.dart';
 import 'public_profile_screen.dart';
 import '../../../core/utils/persian_date.dart';
 
@@ -983,9 +983,9 @@ class _ReelCardState extends State<_ReelCard> with WidgetsBindingObserver {
                     ),
                     if (caption.isNotEmpty) ...[
                       const SizedBox(height: 12),
-                      HashtagText(
+                      LinkifiedText(
                         text: caption,
-                        onTap: _openHashtag,
+                        onHashtagTap: _openHashtag,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
