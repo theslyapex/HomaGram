@@ -41,6 +41,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final _picker = ImagePicker();
   List<Map<String, dynamic>> _messages = [];
   RealtimeChannel? _channel;
+  RealtimeChannel? _channelViewCountsChannel;
   RealtimeChannel? _presenceChannel;
   String _presenceLabel = '';
   bool _loading = true;
@@ -217,6 +218,12 @@ class _ChatScreenState extends State<ChatScreen> {
         _membersCanSendMedia = row['members_can_send_media'] as bool? ?? true;
         _slowModeSeconds = row['slow_mode_seconds'] as int? ?? 0;
       });
+      if (row['kind'] == 'channel' && _channelViewCountsChannel == null) {
+        _channelViewCountsChannel = MessagingService.watchChannelMessageViewCounts(
+          widget.conversationId,
+          _applyChannelMessageViewCountUpdate,
+        );
+      }
       if (row['kind'] == 'direct') await _loadPeerIdentity();
     } catch (error) {
       debugPrint('Conversation metadata unavailable: $error');
@@ -249,6 +256,19 @@ class _ChatScreenState extends State<ChatScreen> {
     ));
   }
 
+  void _applyChannelMessageViewCountUpdate(Map<String, dynamic> update) {
+    if (!mounted || _conversationKind != 'channel') return;
+    final messageId = update['message_id']?.toString();
+    final rawCount = update['view_count'];
+    if (messageId == null || rawCount is! num) return;
+    final index = _messages.indexWhere((item) => item['id'] == messageId);
+    if (index < 0) return;
+    final nextCount = rawCount.toInt();
+    final currentCount = _messages[index]['view_count'];
+    if (currentCount is num && currentCount.toInt() >= nextCount) return;
+    setState(() => _messages[index]['view_count'] = nextCount);
+  }
+
   void _handleChannelMessageVisibility(String messageId, double visibleFraction) {
     if (_conversationKind != 'channel' || _selectedMessageIds.isNotEmpty) return;
     if (visibleFraction < .6) {
@@ -268,7 +288,11 @@ class _ChatScreenState extends State<ChatScreen> {
           _recordedChannelViews.add(messageId);
           final index = _messages.indexWhere((item) => item['id'] == messageId);
           if (mounted && index >= 0) {
-            setState(() => _messages[index]['view_count'] = count);
+            final currentCount = _messages[index]['view_count'];
+            final effectiveCount = currentCount is num && currentCount > count
+                ? currentCount.toInt()
+                : count;
+            setState(() => _messages[index]['view_count'] = effectiveCount);
           }
         } catch (error) {
           debugPrint('Channel message view registration failed: $error');
@@ -282,6 +306,17 @@ class _ChatScreenState extends State<ChatScreen> {
       final messages = await MessagingService.loadMessages(widget.conversationId);
       await MessagingService.markConversationRead(widget.conversationId);
       if (!mounted) return;
+      for (final message in messages) {
+        final previousIndex = _messages.indexWhere((item) => item['id'] == message['id']);
+        if (previousIndex >= 0) {
+          final previousCount = _messages[previousIndex]['view_count'];
+          final loadedCount = message['view_count'];
+          if (previousCount is num &&
+              (loadedCount is! num || previousCount > loadedCount)) {
+            message['view_count'] = previousCount;
+          }
+        }
+      }
       setState(() {
         _messages = messages;
         _loading = false;
@@ -552,6 +587,8 @@ class _ChatScreenState extends State<ChatScreen> {
     _scrollController.dispose();
     final channel = _channel;
     if (channel != null) MessagingService.removeChannel(channel);
+    final viewCountsChannel = _channelViewCountsChannel;
+    if (viewCountsChannel != null) MessagingService.removeChannel(viewCountsChannel);
     final presenceChannel = _presenceChannel;
     if (presenceChannel != null) MessagingService.removeChannel(presenceChannel);
     super.dispose();
