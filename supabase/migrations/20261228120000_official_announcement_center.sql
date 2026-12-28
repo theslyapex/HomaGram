@@ -92,7 +92,7 @@ begin
   ), created_notifications as (
     insert into public.notifications(recipient_id, actor_id, type, entity_id, entity_type, message, priority)
     select r.user_id, null, 'official_announcement', v_announcement.id,
-      'official_announcement', v_announcement.title || E'\\n' || v_announcement.body, v_announcement.priority
+      'official_announcement', v_announcement.title || E'\n' || v_announcement.body, v_announcement.priority
     from recipients r
     on conflict do nothing
     returning id, recipient_id
