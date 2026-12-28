@@ -81,12 +81,12 @@ do $$ begin
 end $$;
 set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
-do $ declare v_case uuid; begin
+do $test$ declare v_case uuid; begin
  select case_id into v_case from moderation_test_cases where label='close-flow';
  begin perform public.admin_decide_moderation_case(v_case,null,'A documented single-admin approval decision for this test case.'); raise exception using errcode='ZX001',message='null decision accepted';
  exception when sqlstate '22023' then null; end;
  perform public.admin_decide_moderation_case(v_case,true,'A documented single-admin approval decision for this test case.');
-end $;
+end $test$;
 reset role;
 
 set role authenticated;
@@ -137,7 +137,7 @@ insert into moderation_test_cases values ('expiry-flow',public.admin_open_modera
 reset role;
 set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
-do $ declare v_case uuid; begin select case_id into v_case from moderation_test_cases where label='expiry-flow'; perform public.admin_decide_moderation_case(v_case,true,'Single-admin approval for the expiry enforcement test.'); end $;
+do $test$ declare v_case uuid; begin select case_id into v_case from moderation_test_cases where label='expiry-flow'; perform public.admin_decide_moderation_case(v_case,true,'Single-admin approval for the expiry enforcement test.'); end $test$;
 reset role;
 update private.moderation_cases set access_expires_at=now()-interval '1 minute' where id=(select case_id from moderation_test_cases where label='expiry-flow');
 set role authenticated;
