@@ -297,6 +297,11 @@ $$;
 -- Private function execution is limited to authenticated callers; every function
 -- independently checks the server-side admin membership table.
 grant usage on schema private to authenticated;
+revoke all on function private.admin_list_conversation_index(integer, integer) from public, anon;
+revoke all on function private.admin_open_moderation_case(uuid, text, text) from public, anon;
+revoke all on function private.admin_decide_moderation_case(uuid, boolean, text) from public, anon;
+revoke all on function private.admin_read_case_messages(uuid, integer, integer) from public, anon;
+revoke all on function private.admin_close_moderation_case(uuid, text) from public, anon;
 grant execute on function private.admin_list_conversation_index(integer, integer) to authenticated;
 grant execute on function private.admin_open_moderation_case(uuid, text, text) to authenticated;
 grant execute on function private.admin_decide_moderation_case(uuid, boolean, text) to authenticated;
