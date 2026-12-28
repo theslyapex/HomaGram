@@ -83,8 +83,16 @@ begin
     raise exception 'admin access required' using errcode = '42501';
   end if;
 
+  -- Select the page first, then aggregate only its conversations. This avoids
+  -- scanning and grouping the entire messages table for every index request.
   return query
-  with member_stats as (
+  with page as materialized (
+    select c.id, c.kind, c.title, c.created_at, c.updated_at
+    from public.conversations c
+    order by c.updated_at desc, c.id
+    limit least(greatest(coalesce(p_limit, 50), 1), 100)
+    offset greatest(coalesce(p_offset, 0), 0)
+  ), member_stats as (
     select cm.conversation_id,
            count(*)::bigint as member_count,
            coalesce(array_agg(
@@ -93,6 +101,7 @@ begin
              order by coalesce(p.username, p.display_name)
            ), array[]::text[]) as participant_labels
     from public.conversation_members cm
+    join page pg on pg.id = cm.conversation_id
     left join public.profiles p on p.id = cm.user_id
     where cm.left_at is null
     group by cm.conversation_id
@@ -100,19 +109,18 @@ begin
     select m.conversation_id, count(*)::bigint as message_count,
            max(m.created_at) as last_message_at
     from public.messages m
+    join page pg on pg.id = m.conversation_id
     group by m.conversation_id
   )
-  select c.id, c.kind, c.title, c.created_at,
-         coalesce(ms.last_message_at, c.updated_at) as last_activity_at,
+  select pg.id, pg.kind, pg.title, pg.created_at,
+         coalesce(ms.last_message_at, pg.updated_at) as last_activity_at,
          coalesce(members.member_count, 0)::bigint,
          coalesce(ms.message_count, 0)::bigint,
          coalesce(members.participant_labels, array[]::text[])
-  from public.conversations c
-  left join member_stats members on members.conversation_id = c.id
-  left join message_stats ms on ms.conversation_id = c.id
-  order by coalesce(ms.last_message_at, c.updated_at) desc
-  limit least(greatest(coalesce(p_limit, 50), 1), 100)
-  offset greatest(coalesce(p_offset, 0), 0);
+  from page pg
+  left join member_stats members on members.conversation_id = pg.id
+  left join message_stats ms on ms.conversation_id = pg.id
+  order by pg.updated_at desc, pg.id;
 end;
 $$;
 
@@ -248,7 +256,6 @@ begin
      or v_case.access_expires_at <= now() then
     raise exception 'active approved case required' using errcode = '42501';
   end if;
-  -- Only the case creator and the independent approver may inspect its messages.
   if v_actor not in (v_case.created_by, v_case.approved_by) then
     raise exception 'not assigned to this moderation case' using errcode = '42501';
   end if;
@@ -288,7 +295,6 @@ begin
   if char_length(btrim(coalesce(p_reason, ''))) < 15 then
     raise exception 'closure reason is required' using errcode = '22023';
   end if;
-  -- Only the case creator or its independent approver may close the case.
   update private.moderation_cases
   set status = 'closed', closed_by = v_actor, closed_at = now(),
       access_expires_at = now(), updated_at = now()
@@ -303,8 +309,6 @@ begin
 end;
 $$;
 
--- Private function execution is limited to authenticated callers; every function
--- independently checks the server-side admin membership table.
 grant usage on schema private to authenticated;
 revoke all on function private.admin_list_conversation_index(integer, integer) from public, anon;
 revoke all on function private.admin_open_moderation_case(uuid, text, text) from public, anon;
@@ -365,36 +369,19 @@ grant execute on function public.admin_decide_moderation_case(uuid, boolean, tex
 grant execute on function public.admin_read_case_messages(uuid, integer, integer) to authenticated;
 grant execute on function public.admin_close_moderation_case(uuid, text) to authenticated;
 
-
--- Case queue: exposes case metadata and workflow state only, never message bodies.
 create or replace function private.admin_list_moderation_cases(
   p_status text default null,
   p_limit integer default 50,
   p_offset integer default 0
 )
 returns table (
-  case_id uuid,
-  conversation_id uuid,
-  message_report_id uuid,
-  category text,
-  reason text,
-  status text,
-  created_by uuid,
-  creator_username text,
-  creator_display_name text,
-  approved_by uuid,
-  approver_username text,
-  approver_display_name text,
-  created_at timestamptz,
-  approved_at timestamptz,
-  access_expires_at timestamptz,
-  closed_at timestamptz,
-  access_log_count bigint
+  case_id uuid, conversation_id uuid, message_report_id uuid, category text,
+  reason text, status text, created_by uuid, creator_username text,
+  creator_display_name text, approved_by uuid, approver_username text,
+  approver_display_name text, created_at timestamptz, approved_at timestamptz,
+  access_expires_at timestamptz, closed_at timestamptz, access_log_count bigint
 )
-language plpgsql
-stable
-security definer
-set search_path = ''
+language plpgsql stable security definer set search_path = ''
 as $$
 begin
   if not private.is_admin() then
@@ -403,7 +390,6 @@ begin
   if p_status is not null and p_status not in ('open', 'approved', 'denied', 'closed') then
     raise exception 'invalid case status' using errcode = '22023';
   end if;
-
   return query
   select c.id, c.conversation_id, c.message_report_id, c.category, c.reason,
          c.status, c.created_by, creator.username, creator.display_name,
@@ -426,16 +412,13 @@ create or replace function public.admin_list_moderation_cases(
   p_status text default null, p_limit integer default 50, p_offset integer default 0
 )
 returns table (
-  case_id uuid, conversation_id uuid, message_report_id uuid,
-  category text, reason text, status text, created_by uuid,
-  creator_username text, creator_display_name text, approved_by uuid,
-  approver_username text, approver_display_name text, created_at timestamptz,
-  approved_at timestamptz, access_expires_at timestamptz, closed_at timestamptz,
-  access_log_count bigint
+  case_id uuid, conversation_id uuid, message_report_id uuid, category text,
+  reason text, status text, created_by uuid, creator_username text,
+  creator_display_name text, approved_by uuid, approver_username text,
+  approver_display_name text, created_at timestamptz, approved_at timestamptz,
+  access_expires_at timestamptz, closed_at timestamptz, access_log_count bigint
 )
-language sql
-security invoker
-set search_path = ''
+language sql security invoker set search_path = ''
 as $$ select * from private.admin_list_moderation_cases(p_status, p_limit, p_offset); $$;
 revoke all on function public.admin_list_moderation_cases(text, integer, integer) from public, anon;
 grant execute on function public.admin_list_moderation_cases(text, integer, integer) to authenticated;
