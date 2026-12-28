@@ -317,10 +317,21 @@ class _ChatScreenState extends State<ChatScreen> {
       _watchInviteChannel = ReelWatchService.watchSession(
         sessionId: sessionId,
         onSnapshot: (row) {
-          if (!mounted || _watchSessionOpened || row['status'] != 'active') return;
+          if (!mounted || _watchSessionOpened) return;
+          if (row['status'] == 'ended' || row['status'] == 'expired') {
+            _watchSessionOpened = true;
+            _watchInviteChannel?.unsubscribe();
+            final reason = row['end_reason']?.toString();
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(reason == 'declined'
+                ? 'دعوت تماشای دونفره رد شد.'
+                : 'دعوت تماشای دونفره منقضی یا پایان یافت.'),
+            ));
+            return;
+          }
+          if (row['status'] != 'active') return;
           _watchSessionOpened = true;
           _watchInviteChannel?.unsubscribe();
-    _incomingWatchChannel?.unsubscribe();
           Navigator.of(context).push(MaterialPageRoute<void>(
             builder: (_) => ReelWatchPartyScreen(
               sessionId: sessionId,
