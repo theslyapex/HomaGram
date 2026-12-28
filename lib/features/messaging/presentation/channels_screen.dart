@@ -19,7 +19,7 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
   final TextEditingController _search = TextEditingController();
   Timer? _searchDebounce;
   String _filter = 'all';
-  bool _loading = true;
+  bool _loading = true;\n  bool _loadingMore = false;\n  bool _hasMore = false;\n  int _offset = 0;\n  static const int _pageSize = 5;
   String? _error;
 
   @override
@@ -36,14 +36,14 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
         kind: _filter,
       );
       if (!mounted) return;
-      setState(() { _communities = rows; _loading = false; _error = null; });
+      setState(() { _communities = rows; _offset = rows.length; _hasMore = rows.length == _pageSize; _loading = false; _loadingMore = false; _error = null; });
     } catch (_) {
       if (!mounted) return;
-      setState(() { _loading = false; _error = _t.publicCommunitiesSearchFailed; });
+      setState(() { _loading = false; _loadingMore = false; _error = _t.publicCommunitiesSearchFailed; });
     }
   }
 
-  void _onSearchChanged(String value) {
+  Future<void> _loadMore() async {\n    if (_loadingMore || !_hasMore) return;\n    setState(() => _loadingMore = true);\n    try {\n      final rows = await MessagingService.searchPublicCommunities(query: _search.text, kind: _filter, limit: _pageSize, offset: _offset);\n      if (!mounted) return;\n      setState(() { _communities = [..._communities, ...rows]; _offset += rows.length; _hasMore = rows.length == _pageSize; _loadingMore = false; });\n    } catch (_) { if (mounted) setState(() => _loadingMore = false); }\n  }\n\n  void _onSearchChanged(String value) {
     setState(() {});
     _searchDebounce?.cancel();
     _searchDebounce = Timer(const Duration(milliseconds: 350), () => _load());
@@ -452,7 +452,7 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
                                 final isMember = item['is_member'] == true;
                                 final title = item['title'] as String? ?? '';
                                 final slug = item['slug'] as String? ?? '';
-                                final description = item['description'] as String? ?? '';
+                                final description = item['description'] as String? ?? '';\n                                final photoUrl = item['photo_url'] as String?;
                                 final count = item['member_count'] ?? 0;
                                 return ListTile(
                                   contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
