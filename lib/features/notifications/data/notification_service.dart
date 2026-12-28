@@ -11,7 +11,7 @@ class NotificationService {
     final userId = _client.auth.currentUser?.id;
     if (userId == null) return [];
     final rows = await _client.from('notifications')
-        .select('id,actor_id,type,entity_id,entity_type,message,is_read,created_at')
+        .select('id,actor_id,type,entity_id,entity_type,message,priority,is_read,created_at')
         .eq('recipient_id', userId)
         .order('created_at', ascending: false)
         .limit(limit);
