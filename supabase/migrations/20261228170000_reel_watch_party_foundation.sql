@@ -249,6 +249,15 @@ begin
     where (b.blocker_id = v_uid and b.blocked_id = v_session.invited_by)
        or (b.blocker_id = v_session.invited_by and b.blocked_id = v_uid)
   ) then raise exception 'Watch session unavailable'; end if;
+  if not exists (
+    select 1 from public.conversation_members cm
+    where cm.conversation_id = v_session.conversation_id
+      and cm.user_id = v_uid and cm.left_at is null
+  ) or not exists (
+    select 1 from public.conversation_members cm
+    where cm.conversation_id = v_session.conversation_id
+      and cm.user_id = v_session.invited_by and cm.left_at is null
+  ) then raise exception 'Conversation membership changed'; end if;
 
   update public.reel_watch_session_members
     set accepted_at = now(), shared_like_consent_at = now()
@@ -440,6 +449,15 @@ begin
     select 1 from public.posts p
     where p.id = p_post_id and p.is_reel = true and p.is_public = true
   ) then raise exception 'Public reel not found'; end if;
+  if exists (
+    select 1 from public.posts p
+    join public.user_blocks b
+      on (b.blocker_id = v_session.invited_by and b.blocked_id = p.author_id)
+      or (b.blocker_id = p.author_id and b.blocked_id = v_session.invited_by)
+      or (b.blocker_id = v_session.invited_user_id and b.blocked_id = p.author_id)
+      or (b.blocker_id = p.author_id and b.blocked_id = v_session.invited_user_id)
+    where p.id = p_post_id
+  ) then raise exception 'Reel unavailable'; end if;
 
   insert into public.reel_watch_shared_likes(session_id, post_id, initiated_by)
   values (p_session_id, p_post_id, v_uid)
