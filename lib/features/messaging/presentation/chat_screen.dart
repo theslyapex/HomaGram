@@ -152,10 +152,18 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  bool get _canSendText => _conversationKind != 'group' ||
-      _myConversationRole != 'member' || _membersCanSendMessages;
-  bool get _canSendMedia => _conversationKind != 'group' ||
-      _myConversationRole != 'member' || _membersCanSendMedia;
+  bool get _isChannelManager =>
+      _myConversationRole == 'owner' || _myConversationRole == 'admin';
+
+  bool get _canSendText => _conversationKind == 'channel'
+      ? _isChannelManager
+      : _conversationKind != 'group' ||
+          _myConversationRole != 'member' || _membersCanSendMessages;
+
+  bool get _canSendMedia => _conversationKind == 'channel'
+      ? _isChannelManager
+      : _conversationKind != 'group' ||
+          _myConversationRole != 'member' || _membersCanSendMedia;
 
   String get _myId => Supabase.instance.client.auth.currentUser!.id;
 
@@ -1170,7 +1178,7 @@ class _ChatScreenState extends State<ChatScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (_replyToId != null)
+                  if (_replyToId != null && _canSendText)
                     Container(
                       width: double.infinity,
                       margin: const EdgeInsets.only(bottom: 7),
@@ -1184,106 +1192,120 @@ class _ChatScreenState extends State<ChatScreen> {
                         IconButton(onPressed: () => setState(() { _replyToId = null; _replyToBody = null; }), icon: const Icon(Icons.close, size: 18)),
                       ]),
                     ),
-                  if (!_canSendText)
+                  if (_conversationKind == 'channel' && !_isChannelManager)
                     Padding(
-                      padding: EdgeInsets.fromLTRB(8, 4, 8, 10),
+                      padding: const EdgeInsets.fromLTRB(8, 10, 8, 12),
                       child: Row(children: [
-                        Icon(Icons.lock_outline_rounded, size: 17),
-                        SizedBox(width: 8),
-                        Expanded(child: Text(_t.adminsOnlyMessaging,
-                          style: TextStyle(fontSize: 12))),
+                        const Icon(Icons.lock_outline_rounded, size: 18),
+                        const SizedBox(width: 8),
+                        Expanded(child: Text(
+                          _t.adminsOnlyMessaging,
+                          style: const TextStyle(fontSize: 13),
+                        )),
                       ]),
-                    ),
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    curve: Curves.easeOut,
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(30),
-                      border: Border.all(color: Colors.white),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        if (!_voiceRecording)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 1),
-                            child: IconButton(
-                              tooltip: _canSendMedia ? _t.addMedia : _t.mediaSendingDisabled,
-                              onPressed: _sending || !_canSendMedia ? null : _pickMedia,
-                              style: IconButton.styleFrom(
-                                backgroundColor: _chatAccent.withValues(alpha: .10),
-                                foregroundColor: _chatAccent,
-                                fixedSize: const Size(42, 42),
+                    )
+                  else ...[
+                    if (!_canSendText)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 4, 8, 10),
+                        child: Row(children: [
+                          const Icon(Icons.lock_outline_rounded, size: 17),
+                          const SizedBox(width: 8),
+                          Expanded(child: Text(_t.adminsOnlyMessaging,
+                            style: const TextStyle(fontSize: 12))),
+                        ]),
+                      ),
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      curve: Curves.easeOut,
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(30),
+                        border: Border.all(color: Colors.white),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          if (!_voiceRecording)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 1),
+                              child: IconButton(
+                                tooltip: _canSendMedia ? _t.addMedia : _t.mediaSendingDisabled,
+                                onPressed: _sending || !_canSendMedia ? null : _pickMedia,
+                                style: IconButton.styleFrom(
+                                  backgroundColor: _chatAccent.withValues(alpha: .10),
+                                  foregroundColor: _chatAccent,
+                                  fixedSize: const Size(42, 42),
+                                ),
+                                icon: const Icon(Icons.add_rounded, size: 25),
                               ),
-                              icon: const Icon(Icons.add_rounded, size: 25),
                             ),
-                          ),
-                        if (!_voiceRecording)
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 5),
-                              child: TextField(
-                                controller: _controller,
-                                enabled: _canSendText,
-                                minLines: 1,
-                                maxLines: 5,
-                                textInputAction: TextInputAction.newline,
-                                decoration: InputDecoration(
-                                  hintText: _canSendText ? _t.writeMessage : _t.messagingDisabled,
-                                  border: InputBorder.none,
-                                  enabledBorder: InputBorder.none,
-                                  focusedBorder: InputBorder.none,
-                                  disabledBorder: InputBorder.none,
-                                  isDense: true,
-                                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                          if (!_voiceRecording)
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 5),
+                                child: TextField(
+                                  controller: _controller,
+                                  enabled: _canSendText,
+                                  minLines: 1,
+                                  maxLines: 5,
+                                  textInputAction: TextInputAction.newline,
+                                  decoration: InputDecoration(
+                                    hintText: _canSendText ? _t.writeMessage : _t.messagingDisabled,
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    disabledBorder: InputBorder.none,
+                                    isDense: true,
+                                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 160),
-                          switchInCurve: Curves.easeOutBack,
-                          switchOutCurve: Curves.easeIn,
-                          child: _hasDraft
-                              ? Padding(
-                                  key: const ValueKey('send-action'),
-                                  padding: const EdgeInsets.only(left: 4, bottom: 1),
-                                  child: IconButton.filled(
-                                    tooltip: _t.sendTextMessages,
-                                    onPressed: _sending || !_canSendText ? null : _send,
-                                    style: IconButton.styleFrom(
-                                      fixedSize: const Size(44, 44),
-                                      backgroundColor: _chatAccent,
-                                      foregroundColor: colors.onPrimary,
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 160),
+                            switchInCurve: Curves.easeOutBack,
+                            switchOutCurve: Curves.easeIn,
+                            child: _hasDraft
+                                ? Padding(
+                                    key: const ValueKey('send-action'),
+                                    padding: const EdgeInsets.only(left: 4, bottom: 1),
+                                    child: IconButton.filled(
+                                      tooltip: _t.sendTextMessages,
+                                      onPressed: _sending || !_canSendText ? null : _send,
+                                      style: IconButton.styleFrom(
+                                        fixedSize: const Size(44, 44),
+                                        backgroundColor: _chatAccent,
+                                        foregroundColor: colors.onPrimary,
+                                      ),
+                                      icon: _sending
+                                          ? const SizedBox(
+                                              width: 18, height: 18,
+                                              child: CircularProgressIndicator(strokeWidth: 2),
+                                            )
+                                          : const Icon(Icons.send_rounded),
                                     ),
-                                    icon: _sending
-                                        ? const SizedBox(
-                                            width: 18, height: 18,
-                                            child: CircularProgressIndicator(strokeWidth: 2),
-                                          )
-                                        : const Icon(Icons.send_rounded),
+                                  )
+                                : SizedBox(
+                                    key: const ValueKey('voice-action'),
+                                    width: _voiceRecording ? null : 48,
+                                    child: VoiceRecorderButton(
+                                      key: _voiceRecorderKey,
+                                      enabled: !_sending && _canSendMedia,
+                                      onRecordingChanged: (value) {
+                                        if (mounted && _voiceRecording != value) {
+                                          setState(() => _voiceRecording = value);
+                                        }
+                                      },
+                                      onSend: _sendVoice,
+                                    ),
                                   ),
-                                )
-                              : SizedBox(
-                                  key: const ValueKey('voice-action'),
-                                  width: _voiceRecording ? null : 48,
-                                  child: VoiceRecorderButton(
-                                    key: _voiceRecorderKey,
-                                    enabled: !_sending && _canSendMedia,
-                                    onRecordingChanged: (value) {
-                                      if (mounted && _voiceRecording != value) {
-                                        setState(() => _voiceRecording = value);
-                                      }
-                                    },
-                                    onSend: _sendVoice,
-                                  ),
-                                ),
-                        ),
-                      ],
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -2585,60 +2607,19 @@ class _ChatScreenState extends State<ChatScreen> {
                     IconButton(
                       tooltip: _t.memberPermissionSettings,
                       icon: const Icon(Icons.tune_rounded),
-                      onPressed: () async {
-                        var canPost = channelData['members_can_post'] as bool? ?? true;
-                        var canSendMedia = channelData['members_can_send_media'] as bool? ?? true;
-                        final values = await showDialog<List<bool>>(
-                          context: context,
-                          builder: (dialogContext) => StatefulBuilder(
-                            builder: (dialogContext, setDialogState) => AlertDialog(
-                              title: Text(_t.regularMemberPermissions),
-                              content: Column(mainAxisSize: MainAxisSize.min, children: [
-                                SwitchListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  title: Text(_t.sendTextMessages),
-                                  subtitle: Text(_t.regularMembersCanSendText),
-                                  value: canPost,
-                                  onChanged: (value) => setDialogState(() => canPost = value),
-                                ),
-                                SwitchListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  title: Text(_t.sendMediaFiles),
-                                  subtitle: Text(_t.regularMembersCanSendMedia),
-                                  value: canSendMedia,
-                                  onChanged: (value) => setDialogState(() => canSendMedia = value),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(_t.channelAdminsAlwaysCanSend,
-                                  style: TextStyle(fontSize: 12)),
-                              ]),
-                              actions: [
-                                TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(_t.cancel)),
-                                FilledButton(onPressed: () => Navigator.pop(dialogContext, [canPost, canSendMedia]),
-                                  child: Text(_t.saveSettings)),
-                              ],
+                      onPressed: () => showDialog<void>(
+                        context: context,
+                        builder: (dialogContext) => AlertDialog(
+                          title: Text(_t.regularMemberPermissions),
+                          content: Text(_t.channelAdminsAlwaysCanSend),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(dialogContext),
+                              child: Text(_t.cancel),
                             ),
-                          ),
-                        );
-                        if (values == null) return;
-                        try {
-                          await MessagingService.updateChannelMemberPermissions(
-                            conversationId: widget.conversationId,
-                            membersCanPost: values[0],
-                            membersCanSendMedia: values[1],
-                          );
-                          channelData['members_can_post'] = values[0];
-                          channelData['members_can_send_media'] = values[1];
-                          if (sheetContext.mounted) setSheetState(() {});
-                          if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(_t.memberPermissionsUpdated)),
-                          );
-                        } catch (_) {
-                          if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(_t.memberPermissionsSaveFailed)),
-                          );
-                        }
-                      },
+                          ],
+                        ),
+                      ),
                     ),
                   if (isChannel && canManage)
                     IconButton(
