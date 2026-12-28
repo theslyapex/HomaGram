@@ -791,9 +791,40 @@ class MessagingService {
   }
 
   static Future<void> deleteMessage(String messageId) async {
+    final message = await _client.from('messages')
+        .select('conversation_id')
+        .eq('id', messageId)
+        .maybeSingle();
+    if (message == null) return;
+    final conversation = await _client.from('conversations')
+        .select('kind')
+        .eq('id', message['conversation_id'] as String)
+        .maybeSingle();
+    final isChannel = conversation?['kind'] == 'channel';
     final attachments = await _client.from('message_attachments')
         .select('id,storage_path,uploader_id')
         .eq('message_id', messageId);
+
+    if (isChannel) {
+      // The server verifies channel owner/admin privileges and physically
+      // deletes the message row, so no "message deleted" tombstone remains.
+      await _client.rpc('permanently_delete_channel_message',
+          params: {'p_message_id': messageId});
+      final paths = attachments
+          .map((row) => row['storage_path'] as String?)
+          .whereType<String>()
+          .where((path) => path.isNotEmpty)
+          .toList();
+      if (paths.isNotEmpty) {
+        try {
+          await _client.storage.from('chat-media').remove(paths);
+        } catch (error) {
+          debugPrint('HomaGram channel attachment cleanup failed: $error');
+        }
+      }
+      return;
+    }
+
     await _client.rpc('delete_conversation_message', params: {'p_message_id': messageId});
     final own = attachments.where((row) => row['uploader_id'] == _userId).toList();
     for (final attachment in own) {
