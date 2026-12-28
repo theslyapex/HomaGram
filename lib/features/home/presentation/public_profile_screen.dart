@@ -304,7 +304,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
           if (!_profileScrollController.hasClients) return;
           final position = _profileScrollController.position;
           _profileScrollController.jumpTo(
-            previousScrollOffset.clamp(0.0, position.maxScrollExtent),
+            previousScrollOffset.clamp(0.0, position.maxScrollExtent).toDouble(),
           );
         });
       }
