@@ -148,6 +148,19 @@ class ReelWatchService {
     return (result as num).toInt();
   }
 
+  static Future<String> createComment({
+    required String sessionId,
+    required String postId,
+    required String body,
+  }) async {
+    final result = await _client.rpc('create_reel_watch_comment', params: {
+      'p_session_id': sessionId,
+      'p_post_id': postId,
+      'p_body': body,
+    });
+    return result.toString();
+  }
+
   static Future<void> leaveSession(String sessionId) async {
     await _client.rpc('end_reel_watch_session', params: {
       'p_session_id': sessionId,
