@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'dart:math' as math;
 
 import 'package:app_links/app_links.dart';
@@ -101,9 +102,6 @@ class _HomaGramAppState extends State<HomaGramApp> with WidgetsBindingObserver {
 
   static const String _updateManifestUrl =
       'https://raw.githubusercontent.com/theslyapex/HomaGram/main/app_update.json';
-  static const String _officialDownloadPage =
-      'https://alishams.ir/case-studies/homagram.html';
-
   int _compareVersions(String current, String latest) {
     List<int> parts(String value) => value
         .trim()
@@ -499,6 +497,8 @@ class _HomaGramAppState extends State<HomaGramApp> with WidgetsBindingObserver {
       final manifest = jsonDecode(raw);
       if (manifest is! Map<String, dynamic>) return;
       final latestVersion = manifest['latest_version']?.toString() ?? '';
+      final releasePage = manifest['release_page']?.toString() ??
+          'https://alishams.ir/case-studies/homagram.html';
       if (latestVersion.isEmpty ||
           _compareVersions(info.version, latestVersion) >= 0 ||
           !mounted) return;
@@ -524,10 +524,10 @@ class _HomaGramAppState extends State<HomaGramApp> with WidgetsBindingObserver {
               onPressed: () async {
                 Navigator.of(dialogContext).pop();
                 try {
-                  await Process.run('am start', [
-                    '-a', 'android.intent.action.VIEW',
-                    '-d', _officialDownloadPage,
-                  ]);
+                  await launchUrl(
+                    Uri.parse(releasePage),
+                    mode: LaunchMode.externalApplication,
+                  );
                 } catch (_) {
                   // The app remains usable if opening the page is unavailable.
                 }
