@@ -201,9 +201,9 @@ begin
   select case_id into v_case from moderation_test_cases where label='close-flow';
   select count(*) into v_count from public.admin_read_case_messages(v_case,100,0);
   if v_count <> 2 then raise exception 'expected 2 messages, received %', v_count; end if;
-end $;
+end $test$;
 -- Separate statement/snapshot verifies the access log written by the preceding read.
-do $
+do $test$
 declare v_case uuid; v_logs bigint;
 begin
   select case_id into v_case from moderation_test_cases where label='close-flow';
@@ -211,13 +211,13 @@ begin
   from public.admin_list_moderation_cases('approved',50,0)
   where case_id = v_case;
   if v_logs <> 3 then raise exception 'expected 3 access logs before close, received %', v_logs; end if;
-end $;
+end $test$;
 reset role;
 
 -- An admin who is not assigned to the case cannot close it.
 set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
-do $
+do $test$
 declare v_case uuid;
 begin
   select case_id into v_case from moderation_test_cases where label='close-flow';
@@ -228,7 +228,7 @@ begin
     raise exception using errcode = 'ZX001', message = 'unassigned admin closed case';
   exception when sqlstate '42501' then null;
   end;
-end $;
+end $test$;
 reset role;
 
 -- Assigned creator can close; message access is revoked immediately.
