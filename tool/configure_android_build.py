@@ -56,7 +56,7 @@ def main() -> int:
     else:
         if "coreLibraryDesugaringEnabled true" not in text:
             text, desugar_flag_n = re.subn(
-                r"(?s)(compileOptions\\s*\\{)(.*?)(\\n[ \\t]*\\})",
+                r"(?s)(compileOptions\s*\{)(.*?)(\n[ \t]*\})",
                 lambda match: match.group(1) + match.group(2) +
                     "\n        coreLibraryDesugaringEnabled true" + match.group(3),
                 text, count=1)
