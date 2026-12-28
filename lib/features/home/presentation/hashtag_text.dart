@@ -27,6 +27,17 @@ class _HashtagTextState extends State<HashtagText> {
   final List<TapGestureRecognizer> _recognizers = [];
 
   @override
+  void didUpdateWidget(covariant HashtagText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text) {
+      for (final recognizer in _recognizers) {
+        recognizer.dispose();
+      }
+      _recognizers.clear();
+    }
+  }
+
+  @override
   void dispose() {
     for (final recognizer in _recognizers) {
       recognizer.dispose();
@@ -36,11 +47,6 @@ class _HashtagTextState extends State<HashtagText> {
 
   @override
   Widget build(BuildContext context) {
-    for (final recognizer in _recognizers) {
-      recognizer.dispose();
-    }
-    _recognizers.clear();
-
     final spans = <TextSpan>[];
     final pattern = RegExp(r'(?<![\p{L}\p{N}_])#[\p{L}\p{N}_]{2,}', unicode: true);
     var cursor = 0;
@@ -49,8 +55,11 @@ class _HashtagTextState extends State<HashtagText> {
         spans.add(TextSpan(text: widget.text.substring(cursor, match.start)));
       }
       final tag = match.group(0)!;
-      final recognizer = TapGestureRecognizer()..onTap = () => widget.onTap(tag);
-      _recognizers.add(recognizer);
+      final recognizer = _recognizers.length > spans.whereType<TextSpan>().length
+          ? _recognizers[spans.whereType<TextSpan>().length]
+          : TapGestureRecognizer();
+      if (!_recognizers.contains(recognizer)) _recognizers.add(recognizer);
+      recognizer.onTap = () => widget.onTap(tag);
       spans.add(TextSpan(
         text: tag,
         style: TextStyle(
