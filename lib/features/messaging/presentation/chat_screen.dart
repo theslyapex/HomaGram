@@ -27,11 +27,19 @@ class ChatScreen extends StatefulWidget {
   const ChatScreen({
     required this.conversationId,
     required this.title,
+    this.initialConversationKind,
+    this.initialPhotoUrl,
+    this.initialIsVerified = false,
+    this.initialIsSystemChannel = false,
     super.key,
   });
 
   final String conversationId;
   final String title;
+  final String? initialConversationKind;
+  final String? initialPhotoUrl;
+  final bool initialIsVerified;
+  final bool initialIsSystemChannel;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -182,6 +190,11 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    _conversationKind = widget.initialConversationKind ?? 'direct';
+    _conversationPhotoUrl = widget.initialPhotoUrl;
+    _isVerifiedChannel = widget.initialIsVerified;
+    _isSystemChannel = widget.initialIsSystemChannel;
+    if (_conversationKind == 'channel') _presenceLabel = '';
     _controller.addListener(_onComposerChanged);
     _loadChatTheme();
     _refresh();
