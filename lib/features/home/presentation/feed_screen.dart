@@ -1093,6 +1093,8 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
   String? _replyName;
   bool _likeBusy = false;
   bool _voiceRecording = false;
+  String? _postOwnerId;
+  final Set<String> _deletingCommentIds = <String>{};
   final GlobalKey _voiceRecorderKey = GlobalKey();
   String get _uid => AuthService.client.auth.currentUser!.id;
 
@@ -1103,6 +1105,8 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
 
   Future<void> _load() async {
     try {
+      final post = await AuthService.client.from('posts')
+          .select('author_id').eq('id', widget.postId).maybeSingle();
       final rows = await AuthService.client.from('post_comments')
         .select('id,user_id,parent_id,body,created_at,audio_path,audio_duration_ms,watch_session_id')
         .eq('post_id', widget.postId).order('created_at');
@@ -1135,7 +1139,7 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
         try { avatarUrls[path] = await AuthService.client.storage.from('avatars').createSignedUrl(path, 3600); } catch (_) {}
       }
       if (!mounted) return;
-      setState(() { _comments = rows.map((r) {
+      setState(() { _postOwnerId = post?['author_id'] as String?; _comments = rows.map((r) {
         final m = Map<String,dynamic>.from(r);
         m['profile'] = map[m['user_id']];
         final audioPath = m['audio_path'] as String?;
@@ -1210,27 +1214,58 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
     }
   }
 
-  Future<void> _deleteVoiceComment(Map<String, dynamic> comment) async {
+  bool _canDeleteComment(Map<String, dynamic> comment) =>
+      comment['user_id'] == _uid || _postOwnerId == _uid;
+
+  Future<void> _deleteComment(Map<String, dynamic> comment) async {
     final id = comment['id'] as String;
-    final path = comment['audio_path'] as String?;
+    if (!_canDeleteComment(comment) || _deletingCommentIds.contains(id)) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('حذف دیدگاه'),
+        content: const Text('این دیدگاه و پاسخ‌های زیرمجموعه آن حذف شوند؟'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(_t.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _deletingCommentIds.add(id));
     try {
-      final childRows = await AuthService.client.from('post_comments')
-          .select('audio_path').eq('parent_id', id);
-      final paths = <String>[
-        if (path != null) path,
-        ...childRows.map((row) => row['audio_path'] as String?).whereType<String>(),
-      ];
+      final descendants = <String>{id};
+      var frontier = <String>{id};
+      while (frontier.isNotEmpty) {
+        final children = await AuthService.client.from('post_comments')
+            .select('id').inFilter('parent_id', frontier.toList());
+        final next = children.map((row) => row['id'] as String).toSet()
+            .difference(descendants);
+        descendants.addAll(next);
+        frontier = next;
+      }
+      final audioRows = await AuthService.client.from('post_comments')
+          .select('audio_path').inFilter('id', descendants.toList());
+      final paths = audioRows.map((row) => row['audio_path'] as String?)
+          .whereType<String>().toSet().toList();
       if (paths.isNotEmpty) {
         await AuthService.client.storage.from('post-audio').remove(paths);
       }
-      await AuthService.client.from('post_comments').delete()
-          .eq('id', id).eq('user_id', _uid);
+      await AuthService.client.from('post_comments').delete().eq('id', id);
       await _load();
     } catch (error) {
-      debugPrint('HomaGram voice comment delete failed: $error');
+      debugPrint('HomaGram comment delete failed: $error');
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('حذف پیام صوتی انجام نشد.')),
+        const SnackBar(content: Text('حذف دیدگاه انجام نشد.')),
       );
+    } finally {
+      if (mounted) setState(() => _deletingCommentIds.remove(id));
     }
   }
 
@@ -1325,12 +1360,20 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
                         }),
                         child: Text(_t.feedReply),
                       )),
-                      if (c['audio_path'] != null && c['user_id'] == _uid)
+                      if (_canDeleteComment(c))
                         IconButton(
-                          tooltip: 'حذف وویس',
+                          tooltip: 'حذف دیدگاه',
                           visualDensity: VisualDensity.compact,
-                          onPressed: () => _deleteVoiceComment(c),
-                          icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                          onPressed: _deletingCommentIds.contains(c['id'])
+                              ? null
+                              : () => _deleteComment(c),
+                          icon: _deletingCommentIds.contains(c['id'])
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.delete_outline_rounded, size: 18),
                         ),
                     ]),
                   ])),
