@@ -16,7 +16,7 @@ security definer
 set search_path = ''
 as $function$
 begin
-  insert into public.conversation_members(conversation_id, user_id, role, joined_at, left_at)
+  insert into public.conversation_members as existing(conversation_id, user_id, role, joined_at, left_at)
   select ch.conversation_id, new.id, 'member', now(), null
   from public.channels ch
   where ch.slug = 'homagram'
@@ -24,8 +24,8 @@ begin
   on conflict (conversation_id, user_id)
   do update set
     joined_at = case
-      when public.conversation_members.left_at is null
-        then public.conversation_members.joined_at
+      when existing.left_at is null
+        then existing.joined_at
       else now()
     end,
     left_at = null;
@@ -43,7 +43,7 @@ for each row
 execute function private.ensure_official_homagram_channel_membership();
 
 -- Enroll every existing account and reactivate any previous membership.
-insert into public.conversation_members(conversation_id, user_id, role, joined_at, left_at)
+insert into public.conversation_members as existing(conversation_id, user_id, role, joined_at, left_at)
 select ch.conversation_id, p.id, 'member', now(), null
 from public.channels ch
 cross join public.profiles p
@@ -52,8 +52,8 @@ where ch.slug = 'homagram'
 on conflict (conversation_id, user_id)
 do update set
   joined_at = case
-    when public.conversation_members.left_at is null
-      then public.conversation_members.joined_at
+    when existing.left_at is null
+      then existing.joined_at
     else now()
   end,
   left_at = null;
@@ -99,18 +99,24 @@ security definer
 set search_path = ''
 as $function$
 begin
-  if old.is_system_channel = true then
-    if tg_op = 'DELETE' then
+  if tg_op = 'DELETE' then
+    if old.is_system_channel = true then
       raise exception 'The official HomaGram channel cannot be deleted'
         using errcode = '42501';
     end if;
-    if new.slug is distinct from old.slug
-       or new.is_system_channel is distinct from true
-       or new.is_verified is distinct from true then
-      raise exception 'The official HomaGram channel identity is reserved'
-        using errcode = '42501';
-    end if;
+    return old;
   end if;
+
+  if old.is_system_channel = true
+     and (
+       new.slug is distinct from old.slug
+       or new.is_system_channel is distinct from true
+       or new.is_verified is distinct from true
+     ) then
+    raise exception 'The official HomaGram channel identity is reserved'
+      using errcode = '42501';
+  end if;
+
   return new;
 end;
 $function$;
