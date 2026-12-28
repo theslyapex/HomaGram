@@ -19,6 +19,7 @@ import '../../home/presentation/shared_post_screen.dart';
 import '../../home/data/reel_watch_service.dart';
 import '../../home/presentation/reel_watch_party_screen.dart';
 import '../../home/presentation/public_profile_screen.dart';
+import '../../verification/presentation/verification_request_screen.dart';
 import '../../../core/utils/persian_date.dart';
 import '../../../l10n/generated/app_localizations.dart';
 
