@@ -52,7 +52,6 @@ create table public.post_comments (
   user_id uuid not null references auth.users(id),
   parent_id uuid,
   body text,
-  watch_session_id uuid,
   created_at timestamptz not null default now()
 );
 grant select on public.conversations, public.conversation_members,
