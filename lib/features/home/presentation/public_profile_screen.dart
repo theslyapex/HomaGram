@@ -44,6 +44,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
   int _visitorCount = 0;
   bool _visitorsEnabled = true;
   Timer? _profileRefreshTimer;
+  final ScrollController _profileScrollController = ScrollController();
   bool _refreshInProgress = false;
   List<Map<String, dynamic>> _visitors = [];
   List<Map<String, dynamic>> _suggestedUsers = [];
@@ -72,12 +73,16 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
   @override
   void dispose() {
     _profileRefreshTimer?.cancel();
+    _profileScrollController.dispose();
     super.dispose();
   }
 
   Future<void> _load({bool silent = false}) async {
     if (_refreshInProgress) return;
     _refreshInProgress = true;
+    final previousScrollOffset = _profileScrollController.hasClients
+        ? _profileScrollController.offset
+        : 0.0;
     if (mounted) {
       setState(() {
         if (!silent) _loading = true;
@@ -294,9 +299,18 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
         _following = myFollow != null;
         _loading = false;
       });
+      if (silent) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!_profileScrollController.hasClients) return;
+          final position = _profileScrollController.position;
+          _profileScrollController.jumpTo(
+            previousScrollOffset.clamp(0.0, position.maxScrollExtent),
+          );
+        });
+      }
     } catch (error) {
       debugPrint('HomaGram profile load failed: $error');
-      if (mounted) setState(() {
+      if (mounted && !silent) setState(() {
         _loading = false;
         _error = _t.publicProfileLoadFailed;
       });
@@ -375,6 +389,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
       body: _loading ? const Center(child: CircularProgressIndicator())
           : _error != null ? Center(child: Text(_error!, textAlign: TextAlign.center))
           : HomaGramEntrance(child: RefreshIndicator(onRefresh: _load, child: ListView(
+              controller: _profileScrollController,
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
               children: [
                 _header(),
