@@ -519,6 +519,7 @@ class MessagingService {
     required Uint8List bytes,
     required String fileName,
     required String mimeType,
+    String? caption,
     bool viewOnce = false,
     int? durationMs,
     String? replyToId,
@@ -546,7 +547,8 @@ class MessagingService {
     try {
       final inserted = await _client.from('messages').insert({
         'conversation_id': conversationId, 'sender_id': _userId,
-        'message_type': kind, 'body': label,
+        'message_type': kind,
+        'body': caption?.trim().isNotEmpty == true ? caption!.trim() : label,
         if (replyToId != null) 'reply_to_id': replyToId,
       }).select('id').single();
       messageId = inserted['id'] as String;
