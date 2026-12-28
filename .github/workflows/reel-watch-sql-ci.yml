@@ -1,0 +1,50 @@
+name: Reels watch session SQL tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/20261228170000_reel_watch_party_foundation.sql'
+      - 'supabase/drafts/tests/reel_watch_party_test.sql'
+      - '.github/workflows/reel-watch-sql-ci.yml'
+  push:
+    branches: [feat/reel-watch-party]
+    paths:
+      - 'supabase/migrations/20261228170000_reel_watch_party_foundation.sql'
+      - 'supabase/drafts/tests/reel_watch_party_test.sql'
+      - '.github/workflows/reel-watch-sql-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  reel-watch-sql:
+    name: PostgreSQL watch session authorization tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: homagram_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d homagram_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Run isolated watch session SQL tests
+        run: |
+          postgres_container="$(docker ps -q --filter 'ancestor=postgres:16' | head -n 1)"
+          test -n "$postgres_container"
+          docker exec "$postgres_container" mkdir -p /tmp/homagram-test/tests/supabase/migrations
+          docker cp supabase/migrations/20261228170000_reel_watch_party_foundation.sql "$postgres_container:/tmp/homagram-test/tests/supabase/migrations/20261228170000_reel_watch_party_foundation.sql"
+          docker cp supabase/drafts/tests/reel_watch_party_test.sql "$postgres_container:/tmp/homagram-test/tests/reel_watch_party_test.sql"
+          docker exec "$postgres_container" psql -U postgres -d homagram_test \
+            -v ON_ERROR_STOP=1 \
+            -f /tmp/homagram-test/tests/reel_watch_party_test.sql
