@@ -50,7 +50,7 @@ create table if not exists public.reel_watch_session_events (
   client_event_id uuid not null,
   actor_id uuid not null references auth.users(id) on delete cascade,
   event_type text not null check (event_type in
-    ('next','previous','play','pause','seek','shared_like','reaction','member_left','session_ended')),
+    ('next','previous','play','pause','seek','shared_like','reaction','watch_comment','member_left','session_ended')),
   post_id uuid references public.posts(id) on delete set null,
   payload jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
@@ -487,6 +487,77 @@ begin
 end;
 $$;
 
+alter table public.post_comments
+  add column if not exists watch_session_id uuid
+  references public.reel_watch_sessions(id) on delete set null;
+create index if not exists post_comments_watch_session_idx
+  on public.post_comments(watch_session_id)
+  where watch_session_id is not null;
+
+create or replace function private.create_reel_watch_comment(
+  p_session_id uuid,
+  p_post_id uuid,
+  p_body text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  v_uid uuid := auth.uid();
+  v_session public.reel_watch_sessions%rowtype;
+  v_comment_id uuid;
+  v_sequence bigint;
+  v_body text := btrim(coalesce(p_body, ''));
+begin
+  if v_uid is null then raise exception 'Authentication required'; end if;
+  if length(v_body) < 1 or length(v_body) > 2000 then
+    raise exception 'Comment must contain 1 to 2000 characters';
+  end if;
+  select * into v_session from public.reel_watch_sessions
+    where id = p_session_id for update;
+  if not found or v_session.status <> 'active'
+     or not private.is_reel_watch_member(p_session_id)
+     or v_session.expires_at <= now()
+  then raise exception 'Active watch session required'; end if;
+  if v_session.current_post_id is distinct from p_post_id
+     or not exists (
+       select 1 from public.posts p
+       where p.id = p_post_id and p.is_reel = true and p.is_public = true
+     )
+  then raise exception 'Current public Reel required'; end if;
+  if exists (
+    select 1 from public.posts p
+    join public.user_blocks b
+      on (b.blocker_id = v_session.invited_by and b.blocked_id = p.author_id)
+      or (b.blocker_id = p.author_id and b.blocked_id = v_session.invited_by)
+      or (b.blocker_id = v_session.invited_user_id and b.blocked_id = p.author_id)
+      or (b.blocker_id = p.author_id and b.blocked_id = v_session.invited_user_id)
+    where p.id = p_post_id
+  ) then raise exception 'Reel unavailable'; end if;
+
+  insert into public.post_comments(post_id, user_id, body, watch_session_id)
+  values (p_post_id, v_uid, v_body, p_session_id)
+  returning id into v_comment_id;
+
+  update public.reel_watch_sessions
+    set event_sequence = event_sequence + 1,
+        last_activity_at = now(),
+        expires_at = now() + interval '2 hours'
+    where id = p_session_id
+    returning event_sequence into v_sequence;
+
+  insert into public.reel_watch_session_events
+    (session_id, event_sequence, client_event_id, actor_id, event_type, post_id, payload)
+  values (
+    p_session_id, v_sequence, gen_random_uuid(), v_uid, 'watch_comment',
+    p_post_id, jsonb_build_object('comment_id', v_comment_id)
+  );
+  return v_comment_id;
+end;
+$;
+
 create or replace function private.send_reel_watch_reaction(
   p_session_id uuid,
   p_emoji text
@@ -638,6 +709,12 @@ create or replace function public.create_reel_watch_shared_like(p_session_id uui
 returns boolean language sql security invoker set search_path = ''
 as $$ select private.create_reel_watch_shared_like(p_session_id, p_post_id); $$;
 
+create or replace function public.create_reel_watch_comment(
+  p_session_id uuid, p_post_id uuid, p_body text
+)
+returns uuid language sql security invoker set search_path = ''
+as $ select private.create_reel_watch_comment(p_session_id, p_post_id, p_body); $;
+
 create or replace function public.send_reel_watch_reaction(
   p_session_id uuid, p_emoji text
 )
@@ -655,6 +732,7 @@ revoke all on function private.set_reel_watch_state(uuid, uuid, text, uuid, bigi
 revoke all on function private.create_reel_watch_shared_like(uuid, uuid) from public, anon;
 revoke all on function private.end_reel_watch_session(uuid, text) from public, anon;
 revoke all on function private.send_reel_watch_reaction(uuid, text) from public, anon;
+revoke all on function private.create_reel_watch_comment(uuid, uuid, text) from public, anon;
 grant execute on function private.create_reel_watch_invite(uuid) to authenticated;
 grant execute on function private.accept_reel_watch_invite(uuid) to authenticated;
 grant execute on function private.respond_reel_watch_invite(uuid, boolean) to authenticated;
@@ -662,6 +740,7 @@ grant execute on function private.set_reel_watch_state(uuid, uuid, text, uuid, b
 grant execute on function private.create_reel_watch_shared_like(uuid, uuid) to authenticated;
 grant execute on function private.end_reel_watch_session(uuid, text) to authenticated;
 grant execute on function private.send_reel_watch_reaction(uuid, text) to authenticated;
+grant execute on function private.create_reel_watch_comment(uuid, uuid, text) to authenticated;
 
 revoke all on function public.create_reel_watch_invite(uuid) from public, anon;
 revoke all on function public.respond_reel_watch_invite(uuid, boolean) from public, anon;
@@ -669,12 +748,14 @@ revoke all on function public.set_reel_watch_state(uuid, uuid, text, uuid, bigin
 revoke all on function public.create_reel_watch_shared_like(uuid, uuid) from public, anon;
 revoke all on function public.end_reel_watch_session(uuid, text) from public, anon;
 revoke all on function public.send_reel_watch_reaction(uuid, text) from public, anon;
+revoke all on function public.create_reel_watch_comment(uuid, uuid, text) from public, anon;
 grant execute on function public.create_reel_watch_invite(uuid) to authenticated;
 grant execute on function public.respond_reel_watch_invite(uuid, boolean) to authenticated;
 grant execute on function public.set_reel_watch_state(uuid, uuid, text, uuid, bigint) to authenticated;
 grant execute on function public.create_reel_watch_shared_like(uuid, uuid) to authenticated;
 grant execute on function public.end_reel_watch_session(uuid, text) to authenticated;
 grant execute on function public.send_reel_watch_reaction(uuid, text) to authenticated;
+grant execute on function public.create_reel_watch_comment(uuid, uuid, text) to authenticated;
 
 do $$
 begin
