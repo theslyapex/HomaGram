@@ -75,3 +75,9 @@ The isolated PostgreSQL 16 fixture test passed on the earlier SQL revision (Acti
 - Supabase advisor output includes pre-existing warnings for an anonymous-executable `public.record_reel_view`, several authenticated-executable SECURITY DEFINER public RPCs, and multiple tables with RLS enabled but no policies. These are outside this moderation change and must be audited separately; no existing functions or policies were changed here.
 - The advisor also reports existing unindexed foreign keys and other performance findings; none were modified as part of this PR.
 - The live schema check was read-only. No production DDL, message bodies, or media were accessed.
+
+
+## Additional integrity hardening
+- Case creation now joins `message_reports.message_id` to `messages.id` and verifies that the message belongs to the exact reported `conversation_id`. The live schema has separate foreign keys for these fields, so checking each FK independently would not prevent a mismatched report from opening a case against a different conversation.
+- The isolated fixture now models the report-to-message foreign key and includes a deliberately mismatched report that must be rejected.
+- The activity-order index and five-name participant preview are included in the draft. The new CI run must pass before these source changes are considered validated.
