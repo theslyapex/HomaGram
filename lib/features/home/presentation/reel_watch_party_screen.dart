@@ -164,16 +164,19 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
 
   void _applyEvent(Map<String, dynamic> event) {
     final sequence = (event['event_sequence'] as num?)?.toInt() ?? 0;
-    if (sequence <= _lastSequence) return;
-    if (sequence > _lastSequence + 1) {
-      unawaited(_reloadSnapshot());
-      return;
-    }
-    if (event['event_type'] == 'reaction' &&
-        event['actor_id'] != _client.auth.currentUser?.id) {
+    final type = event['event_type'];
+    final actor = event['actor_id'];
+    if (type == 'reaction' && actor != _client.auth.currentUser?.id) {
       final emoji = (event['payload'] as Map?)?['emoji']?.toString() ?? '✨';
       if (mounted) _snack('همراه شما واکنش نشان داد $emoji');
+    } else if (type == 'shared_like' &&
+        event['post_id'] == _current?['id'] &&
+        actor != _client.auth.currentUser?.id && mounted) {
+      setState(() => _liked = true);
+      _snack('همراه شما این ریلز را لایک مشترک کرد.');
     }
+    if (sequence <= _lastSequence) return;
+    if (sequence > _lastSequence + 1) unawaited(_reloadSnapshot());
   }
 
   Future<void> _reloadSnapshot() async {
