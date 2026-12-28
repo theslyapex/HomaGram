@@ -36,6 +36,14 @@ create policy "Admins manage official announcements"
   on public.official_announcements for all to authenticated
   using ((select public.is_current_user_admin()))
   with check ((select public.is_current_user_admin()));
+drop policy if exists "Recipients read delivered official announcements" on public.official_announcements;
+create policy "Recipients read delivered official announcements"
+  on public.official_announcements for select to authenticated
+  using (exists (
+    select 1 from public.official_announcement_deliveries d
+    where d.announcement_id = official_announcements.id
+      and d.recipient_id = (select auth.uid())
+  ));
 drop policy if exists "Admins read official announcement deliveries" on public.official_announcement_deliveries;
 create policy "Admins read official announcement deliveries"
   on public.official_announcement_deliveries for select to authenticated
