@@ -359,8 +359,13 @@ begin
     if exists (
       select 1 from public.posts p
       join public.user_blocks b
-        on (b.blocker_id = v_uid and b.blocked_id = p.author_id)
-        or (b.blocker_id = p.author_id and b.blocked_id = v_uid)
+        on (
+          (b.blocker_id in (v_session.invited_by, v_session.invited_user_id)
+            and b.blocked_id = p.author_id)
+          or
+          (b.blocked_id in (v_session.invited_by, v_session.invited_user_id)
+            and b.blocker_id = p.author_id)
+        )
       where p.id = p_post_id
     ) then raise exception 'Reel unavailable'; end if;
   end if;
