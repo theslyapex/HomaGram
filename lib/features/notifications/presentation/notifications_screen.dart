@@ -203,17 +203,52 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final entityId = item['entity_id'] as String?;
     if (type == 'official_announcement') {
       try {
-        final channel = await AuthService.client.from('channels')
-          .select('conversation_id').eq('slug', 'homagram').maybeSingle();
-        final conversationId = channel?['conversation_id'] as String?;
-        if (!mounted) return;
-        if (conversationId != null) {
-          Navigator.of(context).push(MaterialPageRoute<void>(
-            builder: (_) => ChatScreen(conversationId: conversationId, title: 'HomaGram'),
-          ));
-          return;
+        // Resolve the canonical system channel explicitly. Do not open a
+        // generic conversation route that loses the channel's public identity.
+        final officialChannel = await AuthService.client.from('channels')
+          .select('conversation_id,is_verified,is_system_channel')
+          .eq('slug', 'homagram')
+          .eq('is_system_channel', true)
+          .maybeSingle();
+        final conversationId = officialChannel?['conversation_id'] as String?;
+        if (conversationId == null) {
+          throw StateError('Official HomaGram channel was not found.');
         }
-      } catch (_) {}
+        final conversation = await AuthService.client.from('conversations')
+          .select('kind,title,photo_path')
+          .eq('id', conversationId)
+          .maybeSingle();
+        if (conversation == null || conversation['kind'] != 'channel') {
+          throw StateError('Official HomaGram channel metadata is unavailable.');
+        }
+        final photoPath = conversation['photo_path'] as String?;
+        String? photoUrl;
+        if (photoPath != null && photoPath.isNotEmpty) {
+          photoUrl = await AuthService.client.storage
+            .from('conversation-photos').createSignedUrl(photoPath, 3600);
+        }
+        if (!mounted) return;
+        final channelTitle = (conversation['title'] as String?)?.trim();
+        Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => ChatScreen(
+            conversationId: conversationId,
+            title: channelTitle?.isNotEmpty == true
+                ? channelTitle!
+                : 'کانال رسمی هُماگرام',
+            initialConversationKind: 'channel',
+            initialPhotoUrl: photoUrl,
+            initialIsVerified: officialChannel?['is_verified'] == true,
+            initialIsSystemChannel: officialChannel?['is_system_channel'] == true,
+          ),
+        ));
+        return;
+      } catch (error) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('باز کردن کانال رسمی هماگرام ناموفق بود: $error')),
+        );
+        return;
+      }
     }
     if (type == 'story_mention' && entityId != null) {
       try {
