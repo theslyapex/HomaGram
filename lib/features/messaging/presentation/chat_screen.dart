@@ -866,6 +866,14 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               ]
             : [
+          if (_conversationKind == 'channel' && _myConversationRole == 'owner' && !_isVerifiedChannel)
+            HomaGramSpringPress(child: IconButton(
+              tooltip: 'درخواست تیک آبی کانال',
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => VerificationRequestScreen(conversationId: widget.conversationId),
+              )),
+              icon: const Icon(Icons.verified_outlined),
+            )),
           if (_conversationKind == 'direct' && _peerUserId != null)
             HomaGramSpringPress(child: IconButton(
               tooltip: 'تماشای دونفره',
