@@ -627,6 +627,16 @@ class MessagingService {
     });
   }
 
+  static Future<void> updateGroupSlowMode({
+    required String conversationId,
+    required int seconds,
+  }) async {
+    await _client.rpc('update_group_slow_mode', params: {
+      'p_conversation_id': conversationId,
+      'p_seconds': seconds,
+    });
+  }
+
   static Future<void> updateGroupDetails({
     required String conversationId,
     required String title,
