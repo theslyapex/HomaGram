@@ -40,6 +40,7 @@ class _AdminOfficialAnnouncementsScreenState extends State<AdminOfficialAnnounce
     final title = TextEditingController();
     final body = TextEditingController();
     final actionUrl = TextEditingController();
+    final imageUrl = TextEditingController();
     var priority = 'normal';
     final formKey = GlobalKey<FormState>();
     final saved = await showModalBottomSheet<bool>(
@@ -79,6 +80,15 @@ class _AdminOfficialAnnouncementsScreenState extends State<AdminOfficialAnnounce
                   onChanged: (v) => setSheetState(() => priority = v ?? 'normal'),
                 ),
                 const SizedBox(height: 12),
+                TextFormField(controller: imageUrl, keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(labelText: 'نشانی تصویر (اختیاری)', hintText: 'https://...', border: OutlineInputBorder()),
+                  validator: (v) {
+                    if (v == null || v.trim().isEmpty) return null;
+                    final uri = Uri.tryParse(v.trim());
+                    return uri != null && uri.scheme == 'https' && uri.host.isNotEmpty
+                      ? null : 'نشانی تصویر باید HTTPS معتبر باشد.';
+                  }),
+                const SizedBox(height: 12),
                 TextFormField(controller: actionUrl, keyboardType: TextInputType.url,
                   decoration: const InputDecoration(labelText: 'لینک اقدام (اختیاری)', hintText: 'https://...', border: OutlineInputBorder()),
                   validator: (v) {
@@ -103,14 +113,14 @@ class _AdminOfficialAnnouncementsScreenState extends State<AdminOfficialAnnounce
     if (saved == true) {
       try {
         await OfficialAnnouncementService.saveDraft(
-          title: title.text, body: body.text, priority: priority, actionUrl: actionUrl.text);
+          title: title.text, body: body.text, priority: priority, actionUrl: actionUrl.text, imageUrl: imageUrl.text);
         await _load();
         if (mounted) _toast('پیش‌نویس ذخیره شد.');
       } catch (error) {
         if (mounted) _toast('ذخیره پیش‌نویس ناموفق بود: $error');
       }
     }
-    title.dispose(); body.dispose(); actionUrl.dispose();
+    title.dispose(); body.dispose(); actionUrl.dispose(); imageUrl.dispose();
   }
 
   Future<void> _publish(Map<String, dynamic> campaign) async {
@@ -132,6 +142,31 @@ class _AdminOfficialAnnouncementsScreenState extends State<AdminOfficialAnnounce
       if (mounted) _toast('اعلان برای ${result['recipients'] ?? 0} کاربر در صف ثبت شد.');
     } catch (error) {
       if (mounted) _toast('ارسال انجام نشد: $error');
+    }
+  }
+
+  Future<void> _showMetrics(Map<String, dynamic> campaign) async {
+    try {
+      final metrics = await OfficialAnnouncementService.loadCampaignMetrics(campaign['id'].toString());
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('آمار اطلاعیه'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(campaign['title']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 14),
+            _Metric(value: '${metrics['recipients'] ?? 0}', label: 'اعضای هدف'),
+            const SizedBox(height: 8),
+            _Metric(value: '${metrics['read'] ?? 0}', label: 'خوانده‌شده'),
+            const SizedBox(height: 8),
+            _Metric(value: '${metrics['unread'] ?? 0}', label: 'خوانده‌نشده'),
+          ]),
+          actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('بستن'))],
+        ),
+      );
+    } catch (error) {
+      if (mounted) _toast('دریافت آمار ناموفق بود: $error');
     }
   }
 
