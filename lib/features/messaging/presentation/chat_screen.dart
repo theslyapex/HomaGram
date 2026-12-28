@@ -288,7 +288,11 @@ class _ChatScreenState extends State<ChatScreen> {
           _recordedChannelViews.add(messageId);
           final index = _messages.indexWhere((item) => item['id'] == messageId);
           if (mounted && index >= 0) {
-            setState(() => _messages[index]['view_count'] = count);
+            final currentCount = _messages[index]['view_count'];
+            final effectiveCount = currentCount is num && currentCount > count
+                ? currentCount.toInt()
+                : count;
+            setState(() => _messages[index]['view_count'] = effectiveCount);
           }
         } catch (error) {
           debugPrint('Channel message view registration failed: $error');
