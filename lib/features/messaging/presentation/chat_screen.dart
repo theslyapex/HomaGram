@@ -1222,6 +1222,150 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  Future<void> _showSharedMedia() async {
+    try {
+      final rows = await Supabase.instance.client
+          .from('message_attachments')
+          .select('id,message_id,mime_type,file_name,storage_path,size_bytes,created_at')
+          .eq('conversation_id', widget.conversationId)
+          .order('created_at', ascending: false)
+          .limit(120);
+      final items = await Future.wait(rows.map((row) async {
+        final item = Map<String, dynamic>.from(row);
+        final path = item['storage_path'] as String?;
+        if (path != null && path.isNotEmpty) {
+          try {
+            item['signed_url'] = await Supabase.instance.client.storage
+                .from('chat-media').createSignedUrl(path, 900);
+          } catch (error) {
+            debugPrint('Shared media URL unavailable: $error');
+          }
+        }
+        return item;
+      }));
+      if (!mounted) return;
+      final isPersian = Localizations.localeOf(context).languageCode == 'fa';
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (sheetContext) => SizedBox(
+          height: MediaQuery.sizeOf(sheetContext).height * .78,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 4, 18, 14),
+                child: Row(children: [
+                  const Icon(Icons.photo_library_outlined),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(
+                    isPersian ? 'رسانه‌های اشتراکی' : 'Shared media',
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+                  )),
+                  Text('${items.length}', style: TextStyle(
+                    color: Theme.of(sheetContext).colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w700,
+                  )),
+                ]),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: items.isEmpty
+                    ? Center(child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.photo_library_outlined, size: 42,
+                            color: Theme.of(sheetContext).colorScheme.onSurfaceVariant),
+                          const SizedBox(height: 10),
+                          Text(isPersian ? 'هنوز رسانه‌ای در این گفتگو ارسال نشده' : 'No media shared yet'),
+                        ],
+                      ))
+                    : GridView.builder(
+                        padding: const EdgeInsets.all(12),
+                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 3,
+                          crossAxisSpacing: 8,
+                          mainAxisSpacing: 8,
+                          childAspectRatio: .82,
+                        ),
+                        itemCount: items.length,
+                        itemBuilder: (context, index) {
+                          final item = items[index];
+                          final mime = item['mime_type'] as String? ?? '';
+                          final url = item['signed_url'] as String?;
+                          final isImage = mime.startsWith('image/');
+                          final isVideo = mime.startsWith('video/');
+                          return Material(
+                            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(14),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: () => showDialog<void>(
+                                context: context,
+                                builder: (dialogContext) => Dialog(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(12),
+                                    child: _attachmentPreview(item),
+                                  ),
+                                ),
+                              ),
+                              child: Column(
+                                children: [
+                                  Expanded(
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        if (isImage && url != null)
+                                          Image.network(url, fit: BoxFit.cover,
+                                            errorBuilder: (_, __, ___) => const Center(
+                                              child: Icon(Icons.broken_image_outlined, size: 32))),
+                                        if (!isImage)
+                                          Center(child: Icon(
+                                            isVideo ? Icons.play_circle_outline_rounded
+                                                : mime.startsWith('audio/') ? Icons.graphic_eq_rounded
+                                                : Icons.insert_drive_file_outlined,
+                                            size: 38,
+                                          )),
+                                        if (isVideo)
+                                          const Center(child: Icon(Icons.play_circle_fill_rounded,
+                                            color: Colors.white, size: 38)),
+                                      ],
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+                                    child: Text(
+                                      (item['file_name'] as String?) ?? (isVideo
+                                        ? (isPersian ? 'ویدیو' : 'Video')
+                                        : isImage ? (isPersian ? 'تصویر' : 'Image')
+                                        : (isPersian ? 'فایل' : 'File')),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context).textTheme.labelSmall,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
+      );
+    } catch (error) {
+      debugPrint('Shared media load failed: $error');
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(Localizations.localeOf(context).languageCode == 'fa'
+          ? 'بارگذاری رسانه‌های گفتگو ناموفق بود'
+          : 'Could not load shared media')),
+      );
+    }
+  }
+
   Future<void> _showConversationInfo() async {
     try {
       // Fetch the conversation row separately from its optional channel row.
@@ -1688,6 +1832,21 @@ class _ChatScreenState extends State<ChatScreen> {
                     ),
                   ),
                 ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                child: Card(
+                  margin: EdgeInsets.zero,
+                  child: ListTile(
+                    leading: const Icon(Icons.photo_library_outlined),
+                    title: Text(Localizations.localeOf(sheetContext).languageCode == 'fa'
+                      ? 'رسانه‌های اشتراکی' : 'Shared media'),
+                    subtitle: Text(Localizations.localeOf(sheetContext).languageCode == 'fa'
+                      ? 'عکس‌ها، ویدیوها و فایل‌های این گفتگو' : 'Photos, videos and files in this chat'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: _showSharedMedia,
+                  ),
+                ),
+              ),
               const Divider(height: 1),
               Expanded(
                 child: ListView.builder(
