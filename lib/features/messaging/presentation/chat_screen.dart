@@ -931,6 +931,34 @@ class _ChatScreenState extends State<ChatScreen> {
 
 
 
+  String _formatLastSeen(DateTime timestamp) {
+    final local = timestamp.toLocal();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final seenDay = DateTime(local.year, local.month, local.day);
+    final time = persianTime(local);
+
+    if (Localizations.localeOf(context).languageCode != 'fa') {
+      return _t.lastSeenAt(persianDateTime(local));
+    }
+
+    if (seenDay == today) return 'آخرین بازدید امروز ساعت $time';
+    if (seenDay == today.subtract(const Duration(days: 1))) {
+      return 'آخرین بازدید دیروز ساعت $time';
+    }
+
+    const months = [
+      'فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور',
+      'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند',
+    ];
+    final parts = persianDate(local).split('/');
+    final year = parts[0];
+    final month = int.tryParse(parts[1]) ?? 1;
+    final day = parts[2].replaceFirst(RegExp(r'^۰+(?=\d)'), '');
+    final monthName = months[month - 1];
+    return 'آخرین بازدید $day $monthName $year، ساعت $time';
+  }
+
   Future<void> _refreshPresence() async {
     try {
       final info = await Supabase.instance.client.from('conversations')
@@ -948,7 +976,7 @@ class _ChatScreenState extends State<ChatScreen> {
         label = _t.online;
       } else if (rows.isNotEmpty && rows.first['last_seen_at'] != null) {
         final last = DateTime.tryParse(rows.first['last_seen_at'] as String);
-        label = last == null ? _t.offline : _t.lastSeenAt('${last.toLocal().hour.toString().padLeft(2, '0')}:${last.toLocal().minute.toString().padLeft(2, '0')}');
+        label = last == null ? _t.offline : _formatLastSeen(last);
       } else {
         label = _t.offline;
       }
