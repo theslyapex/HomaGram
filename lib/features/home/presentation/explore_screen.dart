@@ -160,6 +160,17 @@ class _ExploreScreenState extends State<ExploreScreen> {
 
   void _selectTag(String tag) { _search.text = tag; _load(term: tag); }
 
+  Future<void> _openFollowSuggestions() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      builder: (_) => const _ExploreFollowSuggestionsSheet(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -171,6 +182,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
           icon: const Icon(Icons.refresh_rounded))), const SizedBox(width: 4)],
       ),
       body: HomaGramEntrance(child: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+          child: _ExploreSuggestionsEntry(onTap: _openFollowSuggestions),
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
           child: TextField(
@@ -827,4 +842,345 @@ class _ExplorePostPageState extends State<_ExplorePostPage> {
       Text(label, style: const TextStyle(color: Colors.white, fontSize: 11,
         fontWeight: FontWeight.w700, shadows: [Shadow(color: Colors.black, blurRadius: 5)])),
     ]);
+}
+
+
+class _ExploreSuggestionsEntry extends StatelessWidget {
+  const _ExploreSuggestionsEntry({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Ink(
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              begin: Alignment.centerRight,
+              end: Alignment.centerLeft,
+              colors: [Color(0xFF173B52), Color(0xFF25306B), Color(0xFF49317D)],
+            ),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: HomaGramTheme.turquoise.withValues(alpha: .5)),
+            boxShadow: [
+              BoxShadow(color: const Color(0xFF273D72).withValues(alpha: .16),
+                blurRadius: 18, offset: const Offset(0, 7)),
+            ],
+          ),
+          child: Row(children: [
+            Container(
+              width: 46, height: 46,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: .12),
+                borderRadius: BorderRadius.circular(15),
+              ),
+              padding: const EdgeInsets.all(7),
+              child: Image.network(
+                'https://img.icons8.com/fluency/96/conference-call.png',
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => const Icon(Icons.auto_awesome_rounded,
+                  color: Color(0xFF8DE9DA), size: 29),
+              ),
+            ),
+            const SizedBox(width: 13),
+            const Expanded(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('پیشنهادهای ویژه برای شما',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15)),
+                SizedBox(height: 3),
+                Text('پیدا کردن حساب‌های جذاب برای دنبال‌کردن',
+                  style: TextStyle(color: Colors.white70, fontSize: 11)),
+              ],
+            )),
+            const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white, size: 17),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _ExploreFollowSuggestionsSheet extends StatefulWidget {
+  const _ExploreFollowSuggestionsSheet();
+
+  @override
+  State<_ExploreFollowSuggestionsSheet> createState() => _ExploreFollowSuggestionsSheetState();
+}
+
+class _ExploreFollowSuggestionsSheetState extends State<_ExploreFollowSuggestionsSheet> {
+  List<Map<String, dynamic>> _users = [];
+  final Set<String> _followingNow = {};
+  bool _loading = true;
+  String? _error;
+  String? _busyId;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (mounted) setState(() { _loading = true; _error = null; });
+    try {
+      final client = AuthService.client;
+      final me = client.auth.currentUser!.id;
+      final followingRows = await client.from('user_follows')
+          .select('following_id').eq('follower_id', me);
+      final followedIds = followingRows.map<String>((row) => row['following_id'] as String).toSet();
+      final profiles = await client.from('profiles')
+          .select('id,username,display_name,avatar_path,is_verified,created_at')
+          .neq('id', me)
+          .order('is_verified', ascending: false)
+          .order('created_at', ascending: false)
+          .limit(120);
+      final candidates = profiles.map((row) => Map<String, dynamic>.from(row))
+          .where((user) => !followedIds.contains(user['id'] as String))
+          .toList();
+      final ids = candidates.map<String>((user) => user['id'] as String).toList();
+
+      final followerCounts = <String, int>{};
+      final activityCounts = <String, int>{};
+      if (ids.isNotEmpty) {
+        final edges = await client.from('user_follows')
+            .select('following_id').inFilter('following_id', ids);
+        for (final edge in edges) {
+          final id = edge['following_id'] as String;
+          followerCounts[id] = (followerCounts[id] ?? 0) + 1;
+        }
+        final since = DateTime.now().toUtc().subtract(const Duration(days: 30));
+        final recentPosts = await client.from('posts')
+            .select('author_id').inFilter('author_id', ids)
+            .gte('created_at', since.toIso8601String())
+            .eq('is_public', true)
+            .limit(2000);
+        for (final post in recentPosts) {
+          final id = post['author_id'] as String;
+          activityCounts[id] = (activityCounts[id] ?? 0) + 1;
+        }
+      }
+
+      await Future.wait(candidates.map((user) async {
+        final id = user['id'] as String;
+        user['follower_count'] = followerCounts[id] ?? 0;
+        user['activity_count'] = activityCounts[id] ?? 0;
+        final path = user['avatar_path'] as String?;
+        if (path == null || path.isEmpty) return;
+        try {
+          user['avatar_url'] = await client.storage.from('avatars').createSignedUrl(path, 1800);
+        } catch (_) {
+          user['avatar_url'] = null;
+        }
+      }));
+
+      candidates.sort((a, b) {
+        final scoreA = (a['is_verified'] == true ? 1000000000 : 0) +
+            ((a['follower_count'] as int) * 100) +
+            ((a['activity_count'] as int) * 1000);
+        final scoreB = (b['is_verified'] == true ? 1000000000 : 0) +
+            ((b['follower_count'] as int) * 100) +
+            ((b['activity_count'] as int) * 1000);
+        return scoreB.compareTo(scoreA);
+      });
+      if (!mounted) return;
+      setState(() {
+        _users = candidates;
+        _followingNow
+          ..clear()
+          ..addAll(followedIds);
+        _loading = false;
+      });
+    } catch (error) {
+      debugPrint('Explore suggestions load failed: $error');
+      if (mounted) setState(() { _loading = false; _error = 'دریافت پیشنهادها با مشکل مواجه شد.'; });
+    }
+  }
+
+  Future<void> _follow(String userId) async {
+    if (_busyId != null) return;
+    setState(() => _busyId = userId);
+    try {
+      final me = AuthService.client.auth.currentUser!.id;
+      await AuthService.client.from('user_follows').insert({
+        'follower_id': me,
+        'following_id': userId,
+      });
+      if (!mounted) return;
+      setState(() {
+        _followingNow.add(userId);
+        _users.removeWhere((user) => user['id'] == userId);
+        _busyId = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('اکنون این حساب را دنبال می‌کنید.')),
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() => _busyId = null);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('دنبال‌کردن حساب انجام نشد؛ دوباره تلاش کنید.')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return SizedBox(
+      height: MediaQuery.sizeOf(context).height * .86,
+      child: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
+          child: Row(children: [
+            Container(
+              width: 43, height: 43,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(colors: [Color(0xFF27B6A8), Color(0xFF5364D9)]),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Icon(Icons.auto_awesome_rounded, color: Colors.white),
+            ),
+            const SizedBox(width: 12),
+            const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('پیشنهادهای دنبال‌کردن',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+              SizedBox(height: 3),
+              Text('حساب‌های تأییدشده، پرمخاطب و فعال',
+                style: TextStyle(fontSize: 11, color: Color(0xFF8490A4))),
+            ])),
+            IconButton(onPressed: _loading ? null : _load,
+              tooltip: 'به‌روزرسانی پیشنهادها', icon: const Icon(Icons.refresh_rounded)),
+          ]),
+        ),
+        Container(
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: colors.primary.withValues(alpha: .07),
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(color: colors.primary.withValues(alpha: .12)),
+          ),
+          child: const Row(children: [
+            Icon(Icons.tips_and_updates_outlined, size: 20, color: HomaGramTheme.turquoise),
+            SizedBox(width: 9),
+            Expanded(child: Text(
+              'پیشنهادها با توجه به تأیید حساب، تعداد دنبال‌کنندگان و فعالیت ۳۰ روز اخیر مرتب شده‌اند.',
+              style: TextStyle(fontSize: 11, height: 1.5),
+            )),
+          ]),
+        ),
+        Expanded(
+          child: _loading
+              ? const Center(child: CircularProgressIndicator())
+              : _error != null
+                  ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Text(_error!, textAlign: TextAlign.center),
+                      const SizedBox(height: 10),
+                      FilledButton.icon(onPressed: _load,
+                        icon: const Icon(Icons.refresh_rounded), label: const Text('تلاش دوباره')),
+                    ]))
+                  : _users.isEmpty
+                      ? const Center(child: Padding(
+                          padding: EdgeInsets.all(28),
+                          child: Column(mainAxisSize: MainAxisSize.min, children: [
+                            Icon(Icons.people_outline_rounded, size: 48, color: HomaGramTheme.turquoise),
+                            SizedBox(height: 12),
+                            Text('فعلاً پیشنهاد تازه‌ای نداریم.',
+                              style: TextStyle(fontWeight: FontWeight.w800)),
+                            SizedBox(height: 5),
+                            Text('بعداً دوباره سر بزنید.', style: TextStyle(color: Color(0xFF8490A4))),
+                          ]),
+                        ))
+                      : ListView.separated(
+                          padding: const EdgeInsets.fromLTRB(16, 2, 16, 24),
+                          itemCount: _users.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 10),
+                          itemBuilder: (context, index) {
+                            final user = _users[index];
+                            final id = user['id'] as String;
+                            final name = (user['display_name'] as String?)?.trim();
+                            final username = user['username'] as String? ?? '';
+                            final avatar = user['avatar_url'] as String?;
+                            final verified = user['is_verified'] == true;
+                            final followers = user['follower_count'] as int? ?? 0;
+                            final activity = user['activity_count'] as int? ?? 0;
+                            final busy = _busyId == id;
+                            return Material(
+                              color: colors.surfaceContainerHighest.withValues(alpha: .48),
+                              borderRadius: BorderRadius.circular(18),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(18),
+                                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                                  builder: (_) => PublicProfileScreen(userId: id))),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Row(children: [
+                                    CircleAvatar(
+                                      radius: 27,
+                                      backgroundColor: HomaGramTheme.turquoise.withValues(alpha: .13),
+                                      backgroundImage: avatar == null ? null : NetworkImage(avatar),
+                                      child: avatar == null
+                                          ? Text(username.isEmpty ? '?' : username[0].toUpperCase(),
+                                              style: const TextStyle(fontWeight: FontWeight.w900))
+                                          : null,
+                                    ),
+                                    const SizedBox(width: 11),
+                                    Expanded(child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(children: [
+                                          Flexible(child: Text(
+                                            name?.isNotEmpty == true ? name! : '@$username',
+                                            maxLines: 1, overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(fontWeight: FontWeight.w900))),
+                                          if (verified) ...[
+                                            const SizedBox(width: 4),
+                                            const Icon(Icons.verified_rounded,
+                                              size: 16, color: Color(0xFF36BFC0)),
+                                          ],
+                                        ]),
+                                        const SizedBox(height: 3),
+                                        Text('@$username', textDirection: TextDirection.ltr,
+                                          style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant)),
+                                        const SizedBox(height: 5),
+                                        Wrap(spacing: 10, children: [
+                                          Text('$followers دنبال‌کننده',
+                                            style: TextStyle(fontSize: 10, color: colors.onSurfaceVariant)),
+                                          Text('$activity فعالیت اخیر',
+                                            style: TextStyle(fontSize: 10, color: colors.onSurfaceVariant)),
+                                        ]),
+                                      ],
+                                    )),
+                                    const SizedBox(width: 8),
+                                    SizedBox(
+                                      height: 38,
+                                      child: FilledButton(
+                                        onPressed: busy ? null : () => _follow(id),
+                                        style: FilledButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(horizontal: 13),
+                                          visualDensity: VisualDensity.compact,
+                                        ),
+                                        child: busy
+                                            ? const SizedBox(width: 16, height: 16,
+                                                child: CircularProgressIndicator(strokeWidth: 2))
+                                            : const Text('دنبال کردن', style: TextStyle(fontSize: 11)),
+                                      ),
+                                    ),
+                                  ]),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+        ),
+      ]),
+    );
+  }
 }
