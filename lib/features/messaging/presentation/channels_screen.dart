@@ -19,7 +19,9 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
   final TextEditingController _search = TextEditingController();
   Timer? _searchDebounce;
   String _filter = 'all';
-  bool _loading = true;\n  bool _loadingMore = false;\n  bool _hasMore = false;\n  int _offset = 0;\n  static const int _pageSize = 5;
+  bool _loading = true;
+  bool _loadingMore = false;\n  bool _hasMore = false;\n  int _offset = 0;
+  static const int _pageSize = 5;
   String? _error;
 
   @override
@@ -43,7 +45,16 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
     }
   }
 
-  Future<void> _loadMore() async {\n    if (_loadingMore || !_hasMore) return;\n    setState(() => _loadingMore = true);\n    try {\n      final rows = await MessagingService.searchPublicCommunities(query: _search.text, kind: _filter, limit: _pageSize, offset: _offset);\n      if (!mounted) return;\n      setState(() { _communities = [..._communities, ...rows]; _offset += rows.length; _hasMore = rows.length == _pageSize; _loadingMore = false; });\n    } catch (_) { if (mounted) setState(() => _loadingMore = false); }\n  }\n\n  void _onSearchChanged(String value) {
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_hasMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final rows = await MessagingService.searchPublicCommunities(query: _search.text, kind: _filter, limit: _pageSize, offset: _offset);\n      if (!mounted) return;
+      setState(() { _communities = [..._communities, ...rows]; _offset += rows.length; _hasMore = rows.length == _pageSize; _loadingMore = false; });
+    } catch (_) { if (mounted) setState(() => _loadingMore = false); }
+  }
+
+  void _onSearchChanged(String value) {
     setState(() {});
     _searchDebounce?.cancel();
     _searchDebounce = Timer(const Duration(milliseconds: 350), () => _load());
