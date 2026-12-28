@@ -109,25 +109,60 @@ revoke all on function private.is_reel_watch_member(uuid) from public, anon;
 grant usage on schema private to authenticated;
 grant execute on function private.is_reel_watch_member(uuid) to authenticated;
 
-create policy "Watch session members can read sessions"
+create or replace function private.is_reel_watch_participant(p_session_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $
+  select exists (
+    select 1 from public.reel_watch_session_members m
+    where m.session_id = p_session_id
+      and m.user_id = (select auth.uid())
+      and m.accepted_at is not null
+  );
+$;
+
+create or replace function private.can_read_reel_watch_session(p_session_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $
+  select private.is_reel_watch_participant(p_session_id)
+    or exists (
+      select 1 from public.reel_watch_sessions s
+      where s.id = p_session_id and s.status = 'pending'
+        and (s.invited_user_id = (select auth.uid()) or s.invited_by = (select auth.uid()))
+    );
+$;
+
+revoke all on function private.is_reel_watch_participant(uuid) from public, anon;
+revoke all on function private.can_read_reel_watch_session(uuid) from public, anon;
+grant execute on function private.is_reel_watch_participant(uuid) to authenticated;
+grant execute on function private.can_read_reel_watch_session(uuid) to authenticated;
+
+create policy "Watch session participants can read sessions"
 on public.reel_watch_sessions for select to authenticated
-using (private.is_reel_watch_member(id));
+using (private.can_read_reel_watch_session(id));
 
-create policy "Watch session members can read membership"
+create policy "Watch session participants can read membership"
 on public.reel_watch_session_members for select to authenticated
-using (private.is_reel_watch_member(session_id));
+using (private.can_read_reel_watch_session(session_id));
 
-create policy "Watch session members can read events"
+create policy "Watch session participants can read events"
 on public.reel_watch_session_events for select to authenticated
-using (private.is_reel_watch_member(session_id));
+using (private.is_reel_watch_participant(session_id));
 
-create policy "Watch session members can read reel history"
+create policy "Watch session participants can read reel history"
 on public.reel_watch_session_reels for select to authenticated
-using (private.is_reel_watch_member(session_id));
+using (private.is_reel_watch_participant(session_id));
 
-create policy "Watch session members can read shared likes"
+create policy "Watch session participants can read shared likes"
 on public.reel_watch_shared_likes for select to authenticated
-using (private.is_reel_watch_member(session_id));
+using (private.is_reel_watch_participant(session_id));
 
 create or replace function private.create_reel_watch_invite(p_conversation_id uuid)
 returns uuid
@@ -272,6 +307,7 @@ declare
   v_session public.reel_watch_sessions%rowtype;
   v_next_sequence bigint;
   v_is_playing boolean;
+  v_position_ms bigint;
 begin
   if v_uid is null then raise exception 'Authentication required'; end if;
   if p_client_event_id is null or p_event_type not in ('next','previous','play','pause','seek')
@@ -283,6 +319,19 @@ begin
   if not found or v_session.status <> 'active'
      or not private.is_reel_watch_member(p_session_id)
   then raise exception 'Active watch session required'; end if;
+  if v_session.expires_at <= now() then
+    update public.reel_watch_sessions
+      set status = 'expired', ended_at = now(), end_reason = 'lease_expired',
+          is_playing = false, event_sequence = event_sequence + 1
+      where id = p_session_id
+      returning event_sequence into v_next_sequence;
+    insert into public.reel_watch_session_events
+      (session_id, event_sequence, client_event_id, actor_id, event_type, post_id, payload)
+    values (p_session_id, v_next_sequence, gen_random_uuid(), v_uid,
+            'session_ended', v_session.current_post_id,
+            jsonb_build_object('reason', 'lease_expired'));
+    return -1;
+  end if;
 
   select e.event_sequence into v_next_sequence
     from public.reel_watch_session_events e
@@ -308,11 +357,15 @@ begin
     when p_event_type = 'pause' then false
     else v_session.is_playing
   end;
+  v_position_ms := case
+    when p_event_type in ('next','previous','seek') then coalesce(p_position_ms, 0)
+    else v_session.playback_position_ms
+  end;
 
   v_next_sequence := v_session.event_sequence + 1;
   update public.reel_watch_sessions
     set current_post_id = coalesce(p_post_id, current_post_id),
-        playback_position_ms = coalesce(p_position_ms, 0),
+        playback_position_ms = v_position_ms,
         is_playing = v_is_playing,
         event_sequence = v_next_sequence,
         last_activity_at = now(),
@@ -323,7 +376,7 @@ begin
     insert into public.reel_watch_session_reels
       (session_id, post_id, last_seen_at, max_position_ms)
     values (p_session_id, coalesce(p_post_id, v_session.current_post_id), now(),
-            coalesce(p_position_ms, 0))
+            v_position_ms)
     on conflict (session_id, post_id) do update
       set last_seen_at = excluded.last_seen_at,
           max_position_ms = greatest(public.reel_watch_session_reels.max_position_ms,
@@ -335,7 +388,7 @@ begin
   values (
     p_session_id, v_next_sequence, p_client_event_id, v_uid, p_event_type,
     coalesce(p_post_id, v_session.current_post_id),
-    jsonb_build_object('position_ms', coalesce(p_position_ms, 0), 'is_playing', v_is_playing)
+    jsonb_build_object('position_ms', v_position_ms, 'is_playing', v_is_playing)
   );
 
   return v_next_sequence;
@@ -355,6 +408,7 @@ declare
   v_uid uuid := auth.uid();
   v_session public.reel_watch_sessions%rowtype;
   v_inserted integer;
+  v_next_sequence bigint;
 begin
   if v_uid is null then raise exception 'Authentication required'; end if;
   select * into v_session from public.reel_watch_sessions
@@ -362,6 +416,19 @@ begin
   if not found or v_session.status <> 'active'
      or not private.is_reel_watch_member(p_session_id)
   then raise exception 'Active watch session required'; end if;
+  if v_session.expires_at <= now() then
+    update public.reel_watch_sessions
+      set status = 'expired', ended_at = now(), end_reason = 'lease_expired',
+          is_playing = false, event_sequence = event_sequence + 1
+      where id = p_session_id
+      returning event_sequence into v_next_sequence;
+    insert into public.reel_watch_session_events
+      (session_id, event_sequence, client_event_id, actor_id, event_type, post_id, payload)
+    values (p_session_id, v_next_sequence, gen_random_uuid(), v_uid,
+            'session_ended', v_session.current_post_id,
+            jsonb_build_object('reason', 'lease_expired'));
+    return false;
+  end if;
 
   if exists (
     select 1 from public.reel_watch_session_members m
@@ -385,14 +452,15 @@ begin
   on conflict (post_id, user_id) do nothing;
 
   update public.reel_watch_sessions
-    set event_sequence = event_sequence + 1, last_activity_at = now()
+    set event_sequence = event_sequence + 1, last_activity_at = now(),
+        expires_at = now() + interval '2 hours'
     where id = p_session_id
-    returning event_sequence into v_inserted;
+    returning event_sequence into v_next_sequence;
 
   insert into public.reel_watch_session_events
     (session_id, event_sequence, client_event_id, actor_id, event_type, post_id, payload)
   values (
-    p_session_id, v_inserted, gen_random_uuid(), v_uid, 'shared_like', p_post_id,
+    p_session_id, v_next_sequence, gen_random_uuid(), v_uid, 'shared_like', p_post_id,
     jsonb_build_object('participants', jsonb_build_array(v_session.invited_by, v_session.invited_user_id))
   );
 
