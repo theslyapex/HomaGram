@@ -103,6 +103,7 @@ class ReelWatchService {
     final rows = await _client.from('reel_watch_sessions')
         .select()
         .eq('status', 'pending')
+        .gt('expires_at', DateTime.now().toUtc().toIso8601String())
         .order('created_at', ascending: false)
         .limit(30);
     return rows.map((row) =>
