@@ -451,7 +451,10 @@ class _MessagingScreenState extends State<MessagingScreen> {
                                     Flexible(child: Text(_localizedPreviewText(item.title), maxLines: 1, overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(fontWeight: FontWeight.w800))),
                                     const SizedBox(width: 4),
-                                    if (item.kind == 'channel')\n                                      HomaGramChannelVerifiedBadge(isVerified: item.isVerifiedChannel)\n                                    else\n                                      HomaGramVerifiedBadge(userId: item.peerUserId),
+                                    if (item.kind == 'channel')
+                                      HomaGramChannelVerifiedBadge(isVerified: item.isVerifiedChannel)
+                                    else
+                                      HomaGramVerifiedBadge(userId: item.peerUserId),
                                   ]),
                                   subtitle: Padding(
                                     padding: const EdgeInsets.only(top: 5),
