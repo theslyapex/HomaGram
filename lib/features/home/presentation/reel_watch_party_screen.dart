@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../messaging/data/messaging_service.dart';
+import 'feed_screen.dart';
 import '../data/reel_watch_service.dart';
 
 class ReelWatchPartyScreen extends StatefulWidget {
@@ -336,6 +337,14 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
     }
   }
 
+  Future<void> _openComments() async {
+    final reel = _current;
+    if (reel == null) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => PostCommentsScreen(postId: reel['id'] as String),
+    ));
+  }
+
   Future<void> _openChat() async {
     await showModalBottomSheet<void>(
       context: context,
@@ -479,6 +488,8 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
                 style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900))),
               IconButton(onPressed: _openChat,
                 tooltip: 'گفت‌وگو', icon: const Icon(Icons.chat_bubble_outline, color: Colors.white)),
+              IconButton(onPressed: _openComments,
+                tooltip: 'نظرات ریلز', icon: const Icon(Icons.mode_comment_outlined, color: Colors.white)),
               IconButton(onPressed: _showHistory,
                 tooltip: 'تاریخچه', icon: const Icon(Icons.history_rounded, color: Colors.white)),
               IconButton(onPressed: () async {
