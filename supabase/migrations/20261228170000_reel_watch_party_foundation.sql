@@ -642,7 +642,7 @@ create or replace function public.send_reel_watch_reaction(
   p_session_id uuid, p_emoji text
 )
 returns bigint language sql security invoker set search_path = ''
-as $ select private.send_reel_watch_reaction(p_session_id, p_emoji); $;
+as $$ select private.send_reel_watch_reaction(p_session_id, p_emoji); $$;
 
 create or replace function public.end_reel_watch_session(p_session_id uuid, p_reason text default 'left')
 returns void language sql security invoker set search_path = ''
