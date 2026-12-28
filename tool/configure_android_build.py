@@ -31,6 +31,38 @@ def main() -> int:
             text = text.rstrip() + "\n\ndependencies {\n" + dependency + "\n}\n"
             dependency_n = 1
 
+    desugar_dependency = (
+        '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")'
+        if kotlin else
+        "    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'"
+    )
+    if "desugar_jdk_libs" not in text:
+        text, desugar_n = re.subn(
+            r"(?m)^([ \t]*)dependencies\s*\{",
+            lambda match: match.group(0) + "\n" + desugar_dependency,
+            text, count=1)
+    else:
+        desugar_n = 1
+
+    if kotlin:
+        if "isCoreLibraryDesugaringEnabled" not in text:
+            text, desugar_flag_n = re.subn(
+                r"(?s)(compileOptions\s*\{)(.*?)(\n[ \t]*\})",
+                lambda match: match.group(1) + match.group(2) +
+                    "\n        isCoreLibraryDesugaringEnabled = true" + match.group(3),
+                text, count=1)
+        else:
+            desugar_flag_n = 1
+    else:
+        if "coreLibraryDesugaringEnabled true" not in text:
+            text, desugar_flag_n = re.subn(
+                r"(?s)(compileOptions\s*\{)(.*?)(\n[ \t]*\})",
+                lambda match: match.group(1) + match.group(2) +
+                    "\n        coreLibraryDesugaringEnabled true" + match.group(3),
+                text, count=1)
+        else:
+            desugar_flag_n = 1
+
     if kotlin:
         text, compile_n = re.subn(r"(?m)^([ \t]*)compileSdk\s*=\s*[^\n]+", r"\g<1>compileSdk = 36", text, count=1)
         text, target_n = re.subn(r"(?m)^([ \t]*)targetSdk\s*=\s*[^\n]+", r"\g<1>targetSdk = 36", text, count=1)
@@ -82,11 +114,11 @@ def main() -> int:
             r"(?m)^([ \t]*)signingConfig\s+signingConfigs\.debug",
             r"\1signingConfig signingConfigs.release", text, count=1)
 
-    if (compile_n != 1 or target_n != 1 or min_n != 1 or inserted != 1 or signing_n != 1):
-        print(f"Unexpected Gradle layout: compile={compile_n}, target={target_n}, min={min_n}, inserted={inserted}, signing={signing_n}.", file=sys.stderr)
+    if (compile_n != 1 or target_n != 1 or min_n != 1 or inserted != 1 or signing_n != 1 or desugar_n != 1 or desugar_flag_n != 1):
+        print(f"Unexpected Gradle layout: compile={compile_n}, target={target_n}, min={min_n}, inserted={inserted}, signing={signing_n}, desugar_dependency={desugar_n}, desugar_flag={desugar_flag_n}.", file=sys.stderr)
         return 1
     gradle.write_text(text, encoding="utf-8")
-    print(f"Configured {gradle}: compileSdk=36, targetSdk=36, minSdk=24, OkHttp dependency, release signing.")
+    print(f"Configured {gradle}: compileSdk=36, targetSdk=36, minSdk=24, OkHttp, core library desugaring, release signing.")
     return 0
 
 
