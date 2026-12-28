@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:homagram/app/presentation/homagram_branding.dart';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter/services.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../data/messaging_service.dart';
@@ -20,6 +21,10 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
   Timer? _searchDebounce;
   String _filter = 'all';
   bool _loading = true;
+  bool _loadingMore = false;
+  bool _hasMore = false;
+  int _offset = 0;
+  static const int _pageSize = 5;
   String? _error;
 
   @override
@@ -34,13 +39,45 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
       final rows = await MessagingService.searchPublicCommunities(
         query: _search.text,
         kind: _filter,
+        limit: _pageSize,
+        offset: 0,
       );
+      await Future.wait(rows.map((item) async {
+        final photoPath = item['photo_path'] as String?;
+        if (photoPath == null || photoPath.isEmpty) return;
+        try {
+          item['photo_url'] = await Supabase.instance.client.storage
+              .from('conversation-photos').createSignedUrl(photoPath, 3600);
+        } catch (_) {
+          item['photo_url'] = null;
+        }
+      }));
       if (!mounted) return;
-      setState(() { _communities = rows; _loading = false; _error = null; });
+      setState(() { _communities = rows; _offset = rows.length; _hasMore = rows.length == _pageSize; _loading = false; _loadingMore = false; _error = null; });
     } catch (_) {
       if (!mounted) return;
-      setState(() { _loading = false; _error = _t.publicCommunitiesSearchFailed; });
+      setState(() { _loading = false; _loadingMore = false; _error = _t.publicCommunitiesSearchFailed; });
     }
+  }
+
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_hasMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final rows = await MessagingService.searchPublicCommunities(query: _search.text, kind: _filter, limit: _pageSize, offset: _offset);
+      await Future.wait(rows.map((item) async {
+        final photoPath = item['photo_path'] as String?;
+        if (photoPath == null || photoPath.isEmpty) return;
+        try {
+          item['photo_url'] = await Supabase.instance.client.storage
+              .from('conversation-photos').createSignedUrl(photoPath, 3600);
+        } catch (_) {
+          item['photo_url'] = null;
+        }
+      }));
+      if (!mounted) return;
+      setState(() { _communities = [..._communities, ...rows]; _offset += rows.length; _hasMore = rows.length == _pageSize; _loadingMore = false; });
+    } catch (_) { if (mounted) setState(() => _loadingMore = false); }
   }
 
   void _onSearchChanged(String value) {
@@ -453,6 +490,7 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
                                 final title = item['title'] as String? ?? '';
                                 final slug = item['slug'] as String? ?? '';
                                 final description = item['description'] as String? ?? '';
+                                final photoUrl = item['photo_url'] as String?;
                                 final count = item['member_count'] ?? 0;
                                 return ListTile(
                                   contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
@@ -461,7 +499,8 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
                                     backgroundColor: isGroup
                                         ? const Color(0xFF7356C8).withValues(alpha: .16)
                                         : const Color(0xFF20B8B0).withValues(alpha: .16),
-                                    child: Icon(
+                                    backgroundImage: photoUrl == null ? null : NetworkImage(photoUrl),
+                                    child: photoUrl != null ? null : Icon(
                                       isGroup ? Icons.groups_rounded : Icons.campaign_rounded,
                                       color: isGroup ? const Color(0xFF9B83FF) : const Color(0xFF20B8B0),
                                     ),
@@ -509,6 +548,20 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
                             ),
             ),
           ),
+          if (!_loading && _error == null && _hasMore)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _loadingMore ? null : _loadMore,
+                  icon: _loadingMore
+                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.expand_more_rounded),
+                  label: Text(_loadingMore ? 'در حال بارگذاری' : 'نمایش بیشتر'),
+                ),
+              ),
+            ),
         ],
       ),
     );
