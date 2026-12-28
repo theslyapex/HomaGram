@@ -199,6 +199,12 @@ class _ReelWatchPartyScreenState extends State<ReelWatchPartyScreen>
     } else if (!session.isPlaying && controller.value.isPlaying) {
       await controller.pause();
     }
+    if (session.isPlaying) {
+      _startPositionSync();
+    } else {
+      _positionTimer?.cancel();
+      _positionTimer = null;
+    }
   }
 
   Future<void> _sendState(String action, {String? postId, int positionMs = 0}) async {
