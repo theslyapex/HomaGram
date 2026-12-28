@@ -350,6 +350,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                   ],
                                   Text(_description(item),
                                       style: TextStyle(fontWeight: isOfficial ? FontWeight.w800 : FontWeight.w600, height: 1.7)),
+                                  if (isOfficial && (item['message'] as String?)?.contains('\\n') == true) ...[
+                                    const SizedBox(height: 3),
+                                    Text((item['message'] as String).split('\\n').skip(1).join('\\n'),
+                                      style: TextStyle(height: 1.6, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                                  ],
                                   if (isOfficial && (item['announcement'] as Map<String, dynamic>?)?['image_url'] is String) ...[
                                     const SizedBox(height: 10),
                                     ClipRRect(
