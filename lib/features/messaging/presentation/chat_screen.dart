@@ -1039,7 +1039,7 @@ class _ChatScreenState extends State<ChatScreen> {
         child: loading
             ? const SizedBox(height: 220, child: Center(child: CircularProgressIndicator()))
             : error != null
-                ? SizedBox(height: 180, child: Center(child: Text(error!)))
+                ? SizedBox(height: 180, child: Center(child: Text(error)))
                 : Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
