@@ -91,6 +91,44 @@ before update of left_at on public.conversation_members
 for each row
 execute function private.prevent_official_channel_leave();
 
+-- Keep the official handle and verification state reserved for system migrations.
+create or replace function private.protect_official_homagram_channel()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+begin
+  if old.is_system_channel = true then
+    if tg_op = 'DELETE' then
+      raise exception 'The official HomaGram channel cannot be deleted'
+        using errcode = '42501';
+    end if;
+    if new.slug is distinct from old.slug
+       or new.is_system_channel is distinct from true
+       or new.is_verified is distinct from true then
+      raise exception 'The official HomaGram channel identity is reserved'
+        using errcode = '42501';
+    end if;
+  end if;
+  return new;
+end;
+$function$;
+
+revoke all on function private.protect_official_homagram_channel() from public, anon, authenticated;
+
+drop trigger if exists protect_official_homagram_channel_update on public.channels;
+create trigger protect_official_homagram_channel_update
+before update of slug, is_system_channel, is_verified on public.channels
+for each row
+execute function private.protect_official_homagram_channel();
+
+drop trigger if exists protect_official_homagram_channel_delete on public.channels;
+create trigger protect_official_homagram_channel_delete
+before delete on public.channels
+for each row
+execute function private.protect_official_homagram_channel();
+
 -- Include channel verification in the public discovery RPC response.
 drop function if exists public.search_public_communities(text, text, integer, integer);
 drop function if exists private.search_public_communities_impl(text, text, integer, integer);
