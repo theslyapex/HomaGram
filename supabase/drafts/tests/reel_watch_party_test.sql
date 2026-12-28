@@ -84,17 +84,17 @@ select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002
 do $$
 begin
   if (select count(*) from public.reel_watch_sessions
-      where id = :'session_id'::uuid and status = 'pending') <> 1 then
+      where id = current_setting('test.session_id')::uuid and status = 'pending') <> 1 then
     raise exception 'Invitee could not read their pending invitation';
   end if;
 end;
 $$;
 
-select public.respond_reel_watch_invite(:'session_id'::uuid, true);
+select public.respond_reel_watch_invite(current_setting('test.session_id')::uuid, true);
 
 -- Either participant can control playback, and the database assigns ordered events.
 select public.set_reel_watch_state(
-  :'session_id'::uuid,
+  current_setting('test.session_id')::uuid,
   '40000000-0000-4000-8000-000000000001',
   'next',
   '30000000-0000-4000-8000-000000000001',
@@ -103,7 +103,7 @@ select public.set_reel_watch_state(
 
 -- A single action creates likes for both accounts, and a duplicate is idempotent.
 select public.create_reel_watch_shared_like(
-  :'session_id'::uuid,
+  current_setting('test.session_id')::uuid,
   '30000000-0000-4000-8000-000000000001'
 );
 do $$
@@ -113,15 +113,15 @@ begin
     raise exception 'Shared like was not written for both users';
   end if;
   if (select count(*) from public.reel_watch_shared_likes
-      where session_id = :'session_id'::uuid) <> 1 then
+      where session_id = current_setting('test.session_id')::uuid) <> 1 then
     raise exception 'Shared-like provenance ledger missing or duplicated';
   end if;
   if (select count(*) from public.reel_watch_session_events
-      where session_id = :'session_id'::uuid) <> 2 then
+      where session_id = current_setting('test.session_id')::uuid) <> 2 then
     raise exception 'Expected ordered navigation and shared-like events';
   end if;
   if public.create_reel_watch_shared_like(
-      :'session_id'::uuid,
+      current_setting('test.session_id')::uuid,
       '30000000-0000-4000-8000-000000000001'
   ) then
     raise exception 'Duplicate shared like should be idempotent';
@@ -129,13 +129,13 @@ begin
 end;
 $$;
 
-select public.end_reel_watch_session(:'session_id'::uuid, 'left');
+select public.end_reel_watch_session(current_setting('test.session_id')::uuid, 'left');
 
 -- Accepted participants retain access to the shared history after leaving.
 do $$
 begin
   if (select count(*) from public.reel_watch_session_reels
-      where session_id = :'session_id'::uuid) <> 1 then
+      where session_id = current_setting('test.session_id')::uuid) <> 1 then
     raise exception 'Watch history was not retained for participants';
   end if;
   if has_table_privilege('authenticated', 'public.reel_watch_sessions', 'INSERT') then
@@ -148,7 +148,7 @@ select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000003
 do $$
 begin
   if (select count(*) from public.reel_watch_sessions
-      where id = :'session_id'::uuid) <> 0 then
+      where id = current_setting('test.session_id')::uuid) <> 0 then
     raise exception 'Unrelated user can read a watch session';
   end if;
 end;
