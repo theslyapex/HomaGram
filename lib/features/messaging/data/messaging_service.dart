@@ -74,7 +74,9 @@ class MessagingService {
 
     final conversations = results[0] as List;
     final allMembers = results[1] as List;
-    final channelIds = conversations.where((row) => row['kind'] == 'channel').map((row) => row['id'] as String).toList();\n    final channelRows = channelIds.isEmpty ? <dynamic>[] : await _client.from('channels').select('conversation_id,is_verified').inFilter('conversation_id', channelIds);\n    final verifiedChannels = {for (final row in channelRows) row['conversation_id'] as String: row['is_verified'] == true};
+    final channelIds = conversations.where((row) => row['kind'] == 'channel').map((row) => row['id'] as String).toList();
+    final channelRows = channelIds.isEmpty ? <dynamic>[] : await _client.from('channels').select('conversation_id,is_verified').inFilter('conversation_id', channelIds);
+    final verifiedChannels = {for (final row in channelRows) row['conversation_id'] as String: row['is_verified'] == true};
     final recentMessages = results[2] as List;
 
     final otherUserIds = allMembers
