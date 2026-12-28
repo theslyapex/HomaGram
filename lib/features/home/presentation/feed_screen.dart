@@ -12,6 +12,8 @@ import '../../../app/theme/app_theme.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../auth/data/auth_service.dart';
 import 'create_post_screen.dart';
+import 'explore_screen.dart';
+import 'hashtag_text.dart';
 import 'public_profile_screen.dart';
 import 'stories_screen.dart';
 import '../../messaging/data/messaging_service.dart';
@@ -836,6 +838,12 @@ class _PostCardState extends State<PostCard> {
     );
   }
 
+  void _openHashtag(String tag) {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => ExploreScreen(initialQuery: tag),
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
     final post = widget.post;
@@ -881,7 +889,7 @@ class _PostCardState extends State<PostCard> {
             child: Stack(alignment: Alignment.center, children: [
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 if (caption.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                  child: Text(caption, style: const TextStyle(height: 1.85, fontSize: 13))),
+                  child: HashtagText(text: caption, onTap: _openHashtag, style: const TextStyle(height: 1.85, fontSize: 13))),
                 _taggedProfilesWidget(post['mentioned_profiles'] as List? ?? const []),
                 if (mediaUrl != null) mediaType == 'video' ? _FeedVideo(
                   url: mediaUrl,

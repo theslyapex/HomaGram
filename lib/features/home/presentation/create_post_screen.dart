@@ -34,6 +34,10 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
   bool _posting = false, _editing = false;
   double _uploadProgress = 0;
   Timer? _mentionTimer;
+  Timer? _hashtagTimer;
+  List<String> _hashtagSuggestions = [];
+  int _hashtagStart = 0;
+  String _hashtagQuery = '';
   List<Map<String, dynamic>> _mentionSuggestions = [];
   final Map<String, Map<String, dynamic>> _selectedMentions = {};
   int _mentionStart = 0;
@@ -41,7 +45,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
   bool get _isReel => _mediaType == 'video';
 
   @override
-  void dispose() { _mentionTimer?.cancel(); _caption.dispose(); super.dispose(); }
+  void dispose() { _mentionTimer?.cancel(); _hashtagTimer?.cancel(); _caption.dispose(); super.dispose(); }
 
   void _searchMentions(String value) {
     _mentionTimer?.cancel();
@@ -76,6 +80,109 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
         setState(() => _mentionSuggestions = users);
       } catch (_) { if (mounted && _mentionQuery == query) setState(() => _mentionSuggestions = []); }
     });
+  }
+
+  void _onCaptionChanged(String value) {
+    _searchMentions(value);
+    _searchHashtags(value);
+  }
+
+  void _searchHashtags(String value) {
+    _hashtagTimer?.cancel();
+    final caret = _caption.selection.baseOffset;
+    if (caret < 0 || caret > value.length) {
+      if (_hashtagSuggestions.isNotEmpty) setState(() => _hashtagSuggestions = []);
+      return;
+    }
+    final prefix = value.substring(0, caret);
+    final hash = prefix.lastIndexOf('#');
+    if (hash < 0 || (hash > 0 && !RegExp(r'[\s\(\[\{]').hasMatch(prefix[hash - 1]))) {
+      if (_hashtagSuggestions.isNotEmpty) setState(() => _hashtagSuggestions = []);
+      _hashtagQuery = '';
+      return;
+    }
+    final query = prefix.substring(hash + 1);
+    if (query.contains(RegExp(r'\s')) || query.length > 40 ||
+        !RegExp(r'^[\p{L}\p{N}_]*$', unicode: true).hasMatch(query)) {
+      setState(() => _hashtagSuggestions = []);
+      return;
+    }
+    _hashtagStart = hash;
+    _hashtagQuery = query.toLowerCase();
+    _hashtagTimer = Timer(const Duration(milliseconds: 280), () async {
+      try {
+        final rows = await AuthService.client.from('posts')
+          .select('caption').eq('is_public', true)
+          .order('created_at', ascending: false).limit(80);
+        final counts = <String, int>{};
+        final pattern = RegExp(r'#[\p{L}\p{N}_]{2,}', unicode: true);
+        for (final row in rows) {
+          final caption = row['caption'] as String? ?? '';
+          for (final match in pattern.allMatches(caption)) {
+            final tag = match.group(0)!;
+            final normalized = tag.substring(1).toLowerCase();
+            if (query.isEmpty || normalized.startsWith(query)) {
+              counts[tag] = (counts[tag] ?? 0) + 1;
+            }
+          }
+        }
+        final suggestions = counts.keys.toList()
+          ..sort((a, b) => (counts[b] ?? 0).compareTo(counts[a] ?? 0));
+        if (!mounted || _hashtagQuery != query.toLowerCase()) return;
+        setState(() => _hashtagSuggestions = suggestions.take(6).toList());
+      } catch (_) {
+        if (mounted && _hashtagQuery == query.toLowerCase()) {
+          setState(() => _hashtagSuggestions = []);
+        }
+      }
+    });
+  }
+
+  void _insertHashtag(String tag) {
+    final caret = _caption.selection.baseOffset;
+    if (caret < 0) return;
+    final start = _hashtagStart.clamp(0, caret).toInt();
+    final nextText = _caption.text.replaceRange(start, caret, '$tag ');
+    _caption.value = TextEditingValue(
+      text: nextText,
+      selection: TextSelection.collapsed(offset: start + tag.length + 1),
+    );
+    setState(() {
+      _hashtagSuggestions = [];
+      _hashtagQuery = '';
+    });
+  }
+
+  Widget _hashtagSuggestionsPanel() {
+    if (_hashtagSuggestions.isEmpty) return const SizedBox.shrink();
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      margin: const EdgeInsets.only(top: 6),
+      clipBehavior: Clip.antiAlias,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 5),
+          child: Row(children: [
+            Icon(Icons.tag_rounded, size: 17, color: colors.primary),
+            const SizedBox(width: 7),
+            Text('هشتگ‌های پرکاربرد', style: TextStyle(
+              fontSize: 11, fontWeight: FontWeight.w800, color: colors.onSurfaceVariant)),
+          ]),
+        ),
+        ..._hashtagSuggestions.map((tag) => ListTile(
+          dense: true,
+          leading: CircleAvatar(
+            radius: 16,
+            backgroundColor: colors.primaryContainer,
+            child: Icon(Icons.tag_rounded, size: 17, color: colors.onPrimaryContainer),
+          ),
+          title: Text(tag, textDirection: TextDirection.ltr,
+            style: TextStyle(color: colors.primary, fontWeight: FontWeight.w800)),
+          subtitle: const Text('افزودن به کپشن'),
+          onTap: () => _insertHashtag(tag),
+        )),
+      ]),
+    );
   }
 
   void _insertMention(Map<String, dynamic> user) {
@@ -637,12 +744,13 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
         Text(_t.createCaption, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
         const SizedBox(height: 9),
         TextField(controller: _caption, maxLength: 2200, minLines: 4, maxLines: 8,
-          onChanged: _searchMentions,
+          onChanged: _onCaptionChanged,
           textDirection: TextDirection.rtl,
           decoration: InputDecoration(hintText: _t.createCaptionHint,
             filled: true, fillColor: colors.surfaceContainerHighest.withValues(alpha: .42),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide.none),
             alignLabelWithHint: true)),
+        _hashtagSuggestionsPanel(),
         _mentionSuggestionsPanel(),
         _selectedMentionPreview(),
         if (_editing) ...[
